@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>WP Article Extractor</title>
+  <style>
+    body {
+      width: 320px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      padding: 15px;
+      margin: 0;
+      color: #1d2327;
+      background: #f0f0f1;
+    }
+    h2 { margin-top: 0; font-size: 16px; color: #2271b1; }
+    .btn {
+      width: 100%;
+      padding: 10px;
+      margin-top: 10px;
+      background: #2271b1;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .btn:hover { background: #135e96; }
+    .btn:disabled { background: #a7aaad; cursor: not-allowed; }
+    
+    .panel {
+      background: white;
+      padding: 15px;
+      border-radius: 6px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      margin-bottom: 10px;
+    }
+    
+    label {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    input, select {
+      width: 100%;
+      padding: 8px;
+      box-sizing: border-box;
+      border: 1px solid #8c8f94;
+      border-radius: 4px;
+      margin-bottom: 12px;
+    }
+
+    #status {
+      margin-top: 12px;
+      font-size: 12px;
+      text-align: center;
+      font-weight: 500;
+      min-height: 18px;
+    }
+
+    .info-text {
+      font-size: 12px;
+      color: #50575e;
+      margin-bottom: 10px;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- STEP 1: EXTRACT (Visible on Article Page) -->
+  <div id="extractSection" class="panel">
+    <h2>1. Extract Article</h2>
+    <p class="info-text">Go to any news article, then click extract.</p>
+    <button id="extractBtn" class="btn">Extract & Copy Text</button>
+  </div>
+
+  <!-- STEP 2: PASTE (Visible on WordPress Page) -->
+  <div id="wpSection" class="panel" style="display:none;">
+    <h2>2. Inject blocks to WordPress</h2>
+    
+    <label for="categoryInput">Category:</label>
+    <input type="text" id="categoryInput" list="categories" placeholder="Select or type..." />
+    <datalist id="categories">
+      <option value="Agriculture"></option>
+      <option value="Agriculture Tweets"></option>
+      <option value="Aiman Khattak"></option>
+      <option value="Aiza Dogar"></option>
+      <option value="Articles"></option>
+      <option value="Bleed Green"></option>
+      <option value="Blogs"></option>
+      <option value="Commerce & Trade"></option>
+      <option value="Dr Farrukh Saleem"></option>
+      <option value="Dr. Ashfaq Hassan"></option>
+      <option value="Economy"></option>
+      <option value="Energy"></option>
+      <option value="Energy Tweets"></option>
+      <option value="Finance & business"></option>
+      <option value="Finance & Business Tweets"></option>
+      <option value="General"></option>
+      <option value="Hanzala Khan"></option>
+      <option value="Haris"></option>
+      <option value="Hilal publishing"></option>
+      <option value="Hira Tahir"></option>
+      <option value="Hira Zafar"></option>
+      <option value="India"></option>
+      <option value="Industry & Production"></option>
+      <option value="IT"></option>
+      <option value="IT Tweets"></option>
+      <option value="Khakan Najeeb"></option>
+      <option value="Khurram Shehzad"></option>
+      <option value="M. Waseem"></option>
+      <option value="Maria Mansab"></option>
+      <option value="Military and the people of Pakistan"></option>
+      <option value="Mines & Minerals"></option>
+      <option value="Mines & Minerals Tweet"></option>
+      <option value="Muhammad Hamza Minhas"></option>
+      <option value="Our Contributors"></option>
+      <option value="Political Prism"></option>
+      <option value="Rimsha Nawaz"></option>
+      <option value="Security"></option>
+      <option value="SIFC"></option>
+      <option value="Social Contract"></option>
+      <option value="Stories"></option>
+      <option value="Syeda Duaa Naqvi"></option>
+      <option value="Taimoor Mustafa"></option>
+      <option value="Tweet"></option>
+      <option value="Uncategorized"></option>
+      <option value="Videos"></option>
+      <option value="Zaeem ul Hassan"></option>
+    </datalist>
+
+    <button id="pasteBtn" class="btn">Auto Fill WordPress</button>
+  </div>
+
+  <div id="status"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "WP Article Extractor Simplified",
+  "version": "2.0",
+  "description": "Extract plain text and inject straight into WordPress.",
+  "permissions": ["activeTab", "scripting", "storage", "clipboardWrite"],
+  "host_permissions": ["<all_urls>"],
+  "action": {
+    "default_popup": "popup.html"
+  }
+}
