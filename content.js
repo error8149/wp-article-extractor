@@ -16,7 +16,8 @@
       '.perfmatters-lazy',
       '.author-info', '.entry-footer', '.post-footer',
       '.disqus_thread', '#disqus_thread',
-      '.pp-new-thumb', '.news_list'
+      '.pp-new-thumb', '.news_list',
+      '.elementor-widget-cmsmasters-post-excerpt', '.sharethis-inline-share-buttons'
     ];
     junkSelectors.forEach(selector => {
       try {
@@ -30,51 +31,6 @@
 
     if (!article) return { error: 'Could not extract article content.' };
 
-    let category = "General";
-    const textToScan = (article.title + " " + article.textContent).substring(0, 2000).toLowerCase();
-    
-    // --- Category Detection (Prioritized Order) ---
-    // 1. Specific Contributors First (Highest Priority)
-    if (/aiman khattak/i.test(textToScan)) category = "Aiman Khattak";
-    else if (/farrukh saleem/i.test(textToScan)) category = "Dr Farrukh Saleem";
-    else if (/hanzala khan/i.test(textToScan)) category = "Hanzala Khan";
-    else if (/hira zafar/i.test(textToScan)) category = "Hira Zafar";
-    else if (/waseem/i.test(textToScan)) category = "Waseem";
-    else if (/hamza minhas/i.test(textToScan)) category = "Hamza Minhas";
-    else if (/rimsha nawaz/i.test(textToScan)) category = "Rimsha Nawaz";
-    else if (/duaa naqvi/i.test(textToScan)) category = "Duaa Naqvi";
-    else if (/taimoor mustafa/i.test(textToScan)) category = "Taimoor Mustafa";
-    else if (/zaeem ul hassan/i.test(textToScan)) category = "Zaeem Ul Hassan";
-    else if (/contributor/i.test(textToScan)) category = "Our Contributors";
-
-    // 2. Business & Finance (Common overlap, prioritize these)
-    else if (/stock market|kse|psx|bourse|dividend|equity|debt|fdi|investor|interest rate|repo rate|monetary policy|bank|fiscal|finance/i.test(textToScan)) category = "Finance";
-    else if (/business|market|startup|trade|export|import|commodity|profit|revenue|ecommerce/i.test(textToScan)) category = "Business";
-    else if (/economy|economic|gdp|inflation|cpi|monetary|fbr|taxation/i.test(textToScan)) category = "Economy";
-
-    // 3. Industry & Energy (More specific keywords)
-    else if (/agriculture|agri|farm|crop|wheat|rice|cotton|livestock|farming|food security|poultry/i.test(textToScan)) category = "Agriculture";
-    else if (/power generation|electricity tariff|gas pipeline|fuel price|petrol price|solar power|wind energy|hydro power/i.test(textToScan)) category = "Energy";
-    else if (/industry|production|manufacturing|factory|textile|cement|steel/i.test(textToScan)) category = "Industry & Production";
-
-    // 4. Other Specialized Categories
-    else if (/social contract|governance|rights|constitution/i.test(textToScan)) category = "Social Contract";
-    else if (/military and the people of pakistan|civil-military|army and people/i.test(textToScan)) category = "Military and the people of Pakistan";
-    else if (/india|delhi|modi|kashmir/i.test(textToScan)) category = "India";
-    else if (/cyber|internet|broadband|telecom|software|app|artificial intelligence|g-tech/i.test(textToScan)) category = "G-Tech";
-    else if (/security|defence|terror|army|police|intelligence/i.test(textToScan)) category = "Security";
-    else if (/sport|cricket|football|hockey|tennis|olympic|world cup/i.test(textToScan)) category = "G-Sports";
-    else if (/health|lifestyle|travel|food|fashion|wellness|g-life/i.test(textToScan)) category = "G-Life";
-    else if (/movie|music|actor|showbiz|entertainment/i.test(textToScan)) category = "Entertainment";
-    else if (/opinion|editorial|column|writer/i.test(textToScan)) category = "Opinion";
-    else if (/bleed green|environment|climate|sustainability/i.test(textToScan)) category = "Bleed Green";
-    else if (/political|politics|election|parliament|government|prism/i.test(textToScan)) category = "Political Prism";
-    else if (/special report|investigation|exclusive/i.test(textToScan)) category = "Special Reports";
-    else if (/global|international|world/i.test(textToScan)) category = "Global";
-    else if (/g-plus/i.test(textToScan)) category = "G-Plus";
-    else if (/hilal|magazine|publication/i.test(textToScan)) category = "Hilal publishing";
-    else if (/story|stories/i.test(textToScan)) category = "Stories";
-    else if (/article/i.test(textToScan)) category = "Articles";
 
     let extractedDate = '';
     let extractedAuthor = article.byline || '';
@@ -82,7 +38,16 @@
     
     // Source Name Mapping
     const sourceMapping = {
-      'radio.gov.pk': 'Radio Pakistan'
+      'radio.gov.pk': 'Radio Pakistan',
+      'samaa.tv': 'Samaa TV',
+      'dunyanews.tv': 'Dunya News',
+      'tribune.com.pk': 'The Express Tribune',
+      'brecorder.com': 'Business Recorder',
+      'arabnews.com': 'Arab News',
+      'wsj.com': 'The Wall Street Journal',
+      'app.com.pk': 'Associated Press of Pakistan',
+      'mettisglobal.news': 'Mettis Global',
+      'propakistani.pk': 'ProPakistani'
     };
     for (const [domain, friendlyName] of Object.entries(sourceMapping)) {
       if (extractedSource.toLowerCase().includes(domain)) {
@@ -198,7 +163,7 @@
     tempDiv.innerHTML = article.content;
 
     // Post-Readability cleanup: remove any surviving junk elements
-    tempDiv.querySelectorAll('script, style, noscript, iframe, ins, .adsbygoogle, .mt-20, picture, img').forEach(el => el.remove());
+    tempDiv.querySelectorAll('script, style, noscript, iframe, ins, .adsbygoogle, .mt-20, picture').forEach(el => el.remove());
 
     // Remove HTML comment nodes (they become visible text like ".entry-header", "CONTENT END 1")
     function removeComments(node) {
@@ -243,8 +208,10 @@
         if (rowspan) el.setAttribute('rowspan', rowspan);
       } else if (tag === 'img') {
         const src = el.getAttribute('src');
+        const dataSrc = el.getAttribute('data-src') || el.getAttribute('data-lazy-src') || el.getAttribute('original-src');
+        const finalSrc = dataSrc || src;
         while(el.attributes.length > 0) el.removeAttribute(el.attributes[0].name);
-        if (src) el.setAttribute('src', src);
+        if (finalSrc) el.setAttribute('src', finalSrc);
       } else {
         while(el.attributes.length > 0) el.removeAttribute(el.attributes[0].name);
       }
@@ -262,8 +229,8 @@
     }
     
     // Prefix to remove: e.g. "March 25, 2026 (MLN):"
-    // Prefix to remove: e.g. "March 25, 2026 (MLN):" or "ISLAMABAD:"
-    const prefixRegex = /^([A-Z][a-z]+\s+\d{1,2},\s+\d{4}\s*(\([^)]+\))?\:\s*|[A-Z\s]+\:\s*)/i;
+    // Prefix to remove: e.g. "March 25, 2026 (MLN):", "ISLAMABAD, Mar 29 (APP):", or "ISLAMABAD:"
+    const prefixRegex = /^(([A-Z][a-z]+\s+\d{1,2}(,\s+\d{4})?)?\s*(\([^)]+\))?\s*[:\-]\s*|[A-Z]{2,}(,\s+[A-Z][a-z]+\s+\d{1,2})?\s*(\([^)]+\))?\s*[:\-]\s*)/i;
     let prefixRemoved = false;
 
     let contentEndReached = false;
@@ -376,6 +343,43 @@
             if (currentPara === 'undefined') currentPara = "";
             flush();
           }
+        } else if (tag === 'img') {
+          flush();
+          if (contentEndReached) break;
+          
+          // Helper to get best image URL (handling lazy loading)
+          const getImgUrl = (img) => {
+            const attrs = ['data-src', 'data-lazy-src', 'original-src', 'data-original-src', 'src'];
+            for (let attr of attrs) {
+              const val = img.getAttribute(attr);
+              if (val && val.startsWith('http')) return val;
+            }
+            return img.src;
+          };
+
+          const url = getImgUrl(node);
+          
+          // Filtering logic (No garbage images)
+          const isJunk = () => {
+            const junkKws = ['icon', 'logo', 'avatar', 'social', 'button', 'ad-', 'advert', 'loading', 'placeholder', 'search', 'menu', 'nav', 'sidebar', 'footer', 'widget'];
+            const idClass = (node.id + ' ' + node.className).toLowerCase();
+            if (junkKws.some(kw => idClass.includes(kw) || url.toLowerCase().includes(kw))) return true;
+            
+            // Filter by size if attributes exist
+            const w = parseInt(node.getAttribute('width') || node.style.width);
+            const h = parseInt(node.getAttribute('height') || node.style.height);
+            if (w > 0 && w < 100) return true;
+            if (h > 0 && h < 100) return true;
+            
+            // Skip if it's likely the cover image (already handled)
+            if (coverImage && url === coverImage) return true;
+            
+            return false;
+          };
+
+          if (url && !isJunk()) {
+            chunks.push({ type: 'image', content: url });
+          }
         } else if (tag === 'br') {
           currentPara += " ";
         } else {
@@ -415,14 +419,93 @@
       if (!text) return false;
       return !junkPatterns.some(p => p.test(text));
     });
+
+    // NEW: Extract source category and tags for intelligent mapping
+    let sourceCategory = '';
+    let sourceTags = [];
+
+    // Category extraction
+    const categorySelectors = [
+      'meta[property="article:section"]',
+      'meta[name="category"]',
+      '.breadcrumb .current',
+      '.breadcrumbs a:last-child',
+      '.post-category a',
+      '.entry-categories a',
+      '.g1-breadcrumbs a:nth-last-child(2)', // ProPakistani Lens
+      'article[class*="category-"]',
+      'body[class*="category-"]'
+    ];
+    for (let sel of categorySelectors) {
+      const el = document.querySelector(sel);
+      if (el) {
+        sourceCategory = el.content || el.textContent;
+        if (sourceCategory) break;
+      }
+    }
+
+    // Tags extraction initialization
+    const tagSet = new Set();
+
+    // JSON-LD Fallback for Category and Tags
+    try {
+      const jsonLdScripts = document.querySelectorAll('script[type="application/ld+json"]');
+      for (let s of jsonLdScripts) {
+        const data = JSON.parse(s.innerText);
+        // Check for articleSection (could be string or array)
+        const checkSection = (obj) => {
+          const section = obj.articleSection || (obj["@graph"] && obj["@graph"].find(item => item.articleSection)?.articleSection);
+          if (section) {
+            if (Array.isArray(section)) return section[0];
+            return section;
+          }
+          return null;
+        };
+        const section = checkSection(data);
+        if (section && !sourceCategory) sourceCategory = section;
+
+        // Check for keywords
+        const checkKeywords = (obj) => {
+          const kw = obj.keywords || (obj["@graph"] && obj["@graph"].find(item => item.keywords)?.keywords);
+          if (kw) return Array.isArray(kw) ? kw : kw.split(',');
+          return null;
+        };
+        const kw = checkKeywords(data);
+        if (kw) kw.forEach(k => tagSet.add(k.trim()));
+      }
+    } catch (e) {}
+
+    const tagSelectors = [
+      'meta[property="article:tag"]',
+      'meta[name="keywords"]',
+      '.post-tags a',
+      '.entry-tags a',
+      'a[rel="tag"]',
+      '.g1-tags a' // ProPakistani tags
+    ];
+    for (let sel of tagSelectors) {
+      const els = document.querySelectorAll(sel);
+      els.forEach(el => {
+        const val = el.content || el.textContent;
+        if (val) {
+          val.split(',').forEach(v => {
+            const trimmed = v.trim();
+            if (trimmed) tagSet.add(trimmed);
+          });
+        }
+      });
+    }
+    sourceTags = Array.from(tagSet);
     
     return {
       title: article.title || document.title,
-      category: category,
+      category: '', // Handled by popup.js calculateCategory
       author: extractedAuthor || '',
       date: extractedDate || '',
       source: extractedSource || '',
       coverImage: coverImage || '',
+      sourceCategory: (sourceCategory || "").trim(),
+      sourceTags: sourceTags,
       chunks: safeChunks
     };
   } catch (err) {

@@ -5,6 +5,16 @@ document.addEventListener('DOMContentLoaded', () => {
   const extractSection = document.getElementById('extractSection');
   const wpSection = document.getElementById('wpSection');
   const categoryInput = document.getElementById('categoryInput');
+  const settingsBtn = document.getElementById('settingsBtn');
+
+  // Open Options Page
+  settingsBtn.addEventListener('click', () => {
+    if (chrome.runtime.openOptionsPage) {
+      chrome.runtime.openOptionsPage();
+    } else {
+      window.open(chrome.runtime.getURL('options.html'));
+    }
+  });
 
   // Detect mode
   chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
@@ -20,6 +30,10 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
           if (res.storedArticle.category) {
             categoryInput.value = res.storedArticle.category;
+          } else {
+             // Try to suggest based on stored data
+             statusDiv.textContent = 'Auto-suggesting category...';
+             // We'll calculate this better during the Paste process or on load
           }
         }
       });
@@ -44,10 +58,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
       await chrome.storage.local.set({ storedArticle: data });
       
-      // Auto Download Cover Image as JPG
-      if (data.coverImage) {
-        downloadImageAsJpg(data.coverImage, (data.title || "article") + "-cover.jpg");
-      }
+      // Auto Download Cover Image (if enabled)
+      chrome.storage.sync.get({ autoDownload: true }, (settings) => {
+        if (settings.autoDownload && data.coverImage) {
+          downloadImageAsJpg(data.coverImage, (data.title || "article") + "-cover.jpg");
+        }
+      });
       
       // Also copy text to clipboard as convenience
       let textLines = [];
@@ -98,69 +114,116 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       
       const article = res.storedArticle;
-      article.category = categoryInput.value;
-
-      await chrome.scripting.executeScript({
+      
+      // Auto-calculate category if not set
+      let chosenCategory = categoryInput.value;
+      
+      // Fetch categories from WP and calculate if needed
+      const [{result: wpData}] = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
         world: 'MAIN',
-        args: [article],
-        func: function(d) {
-          if (!window.wp || !window.wp.data || !window.wp.blocks) return;
+        func: function() {
+          if (!window.wp || !window.wp.data) return null;
+          return {
+            categories: window.wp.data.select('core').getEntityRecords('taxonomy', 'category', { per_page: -1 }),
+            domain: window.location.hostname
+          };
+        }
+      });
 
-          // 1. SET TITLE
-          if (d.title) {
-            window.wp.data.dispatch('core/editor').editPost({ title: d.title });
-          }
+      if (!chosenCategory && wpData && wpData.categories) {
+        chosenCategory = await calculateCategory(article, wpData.categories, wpData.domain);
+        categoryInput.value = chosenCategory;
+      }
 
-          // 2. SET CONTENT
-          if (window.wp.blocks.createBlock) {
-             var blocks = [];
-             
-             // Metadata Header
-             if (d.author && d.author !== 'undefined' && d.author.trim() !== '') {
-               blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: d.author }));
-             }
-             if (d.date && d.date !== 'undefined' && d.date.trim() !== '') {
-               blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: '<strong>Published Date:</strong> ' + d.date }));
-             }
-             if (d.source && d.source !== 'undefined' && d.source.trim() !== '') {
-               blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: '<strong>Published On:</strong> ' + d.source }));
-             }
-             
-             // Add a spacer block
-             if (blocks.length > 0) {
-               blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: '' }));
-             }
+      article.category = chosenCategory;
 
-             if (d.chunks && d.chunks.length > 0) {
-               for (var i = 0; i < d.chunks.length; i++) {
-                 var c = d.chunks[i];
-                 if (!c || !c.content || c.content === 'undefined') continue;
+      // Get Settings for template and mapping
+      chrome.storage.sync.get({
+        postTemplate: '{{author}}\n<strong>Published Date:</strong> {{date}}\n<strong>Published On:</strong> {{source}}\n\n{{content}}',
+        autoTags: true
+      }, async (settings) => {
+        
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          world: 'MAIN',
+          args: [article, settings],
+          func: function(d, s) {
+            if (!window.wp || !window.wp.data || !window.wp.blocks) return;
 
-                 if (c.type === 'paragraph') {
-                    blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: c.content }));
-                 } else if (c.type === 'heading') {
-                    blocks.push(window.wp.blocks.createBlock('core/heading', { content: c.content, level: c.level || 2 }));
-                 } else if (c.type === 'html') {
-                    // This handles tables, lists, etc. by letting Gutenberg parse them into native blocks
-                    var rawBlocks = window.wp.blocks.rawHandler({ HTML: c.content });
-                    if (rawBlocks && rawBlocks.length > 0) {
-                       for(var j=0; j<rawBlocks.length; j++) {
-                          if (rawBlocks[j]) blocks.push(rawBlocks[j]);
-                       }
-                    }
+            // 1. SET TITLE
+            if (d.title) {
+              window.wp.data.dispatch('core/editor').editPost({ title: d.title });
+            }
+
+            // 2. SET CONTENT (Template Based)
+            if (window.wp.blocks.createBlock) {
+                let contentHtml = s.postTemplate || '';
+                contentHtml = contentHtml.replace('{{title}}', d.title || '');
+                contentHtml = contentHtml.replace('{{author}}', d.author || '');
+                contentHtml = contentHtml.replace('{{date}}', d.date || '');
+                contentHtml = contentHtml.replace('{{source}}', d.source || '');
+               
+               // We handle {{content}} separately to preserve block structures
+               var parts = contentHtml.split('{{content}}');
+               var blocks = [];
+
+               // Helper to add raw HTML as blocks
+               var addRawHtml = function(html) {
+                 if (!html.trim()) return;
+                 var raw = window.wp.blocks.rawHandler({ HTML: html });
+                 if (raw && raw.length > 0) {
+                    for(var i=0; i<raw.length; i++) if (raw[i]) blocks.push(raw[i]);
+                 }
+               };
+
+               // 1. Add prefix part
+               // Replace \n with <br> for Gutenberg compatibility in a single paragraph block if needed
+               // or let rawHandler handle it if we wrap it.
+               var prefixHtml = parts[0].trim().replace(/\n/g, '<br>');
+               addRawHtml(prefixHtml);
+
+               // 2. Add main content blocks
+               if (d.chunks && d.chunks.length > 0) {
+                 for (var i = 0; i < d.chunks.length; i++) {
+                   var c = d.chunks[i];
+                   if (!c || !c.content || c.content === 'undefined') continue;
+                   if (c.type === 'paragraph') {
+                      blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: c.content }));
+                   } else if (c.type === 'heading') {
+                      blocks.push(window.wp.blocks.createBlock('core/heading', { content: c.content, level: c.level || 2 }));
+                   } else if (c.type === 'image') {
+                      blocks.push(window.wp.blocks.createBlock('core/image', { url: c.content }));
+                   } else if (c.type === 'html') {
+                      var rawBlocks = window.wp.blocks.rawHandler({ HTML: c.content });
+                      if (rawBlocks && rawBlocks.length > 0) {
+                         for(var j=0; j<rawBlocks.length; j++) if (rawBlocks[j]) blocks.push(rawBlocks[j]);
+                      }
+                   }
                  }
                }
-             }
 
-             if (blocks.length > 0) {
-                // Final filtering to ensure no invalid blocks
-                var finalBlocks = blocks.filter(function(b) { return b && typeof b === 'object'; });
-                if (finalBlocks.length > 0) {
-                   window.wp.data.dispatch('core/block-editor').resetBlocks(finalBlocks);
-                }
-             }
-          }
+               // 3. Add suffix part
+               if (parts.length > 1) {
+                 var suffixHtml = parts[1].trim().replace(/\n/g, '<br>');
+                 addRawHtml(suffixHtml);
+               }
+
+               if (blocks.length > 0) {
+                  window.wp.data.dispatch('core/block-editor').resetBlocks(blocks);
+               }
+            }
+
+            // 2.5 SET TAGS
+            // 2.5 SET TAGS
+            if (s.autoTags && d.sourceTags && d.sourceTags.length > 0) {
+              try {
+                 window.wp.data.dispatch('core/editor').editPost({ tags: d.sourceTags });
+                 console.log('Suggested Tags injected:', d.sourceTags);
+              } catch (e) {
+                 console.warn('Tag injection failed:', e);
+              }
+            }
 
           // 3. SET CATEGORY (Robust wp.data + Recursive Parents + DOM Fallback)
           if (d.category) {
@@ -230,12 +293,34 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                   }
                 }
-              }, 500);
+               }, 500);
             };
             setTimeout(trySetCategory, 1000);
           }
         }
       });
+    });
+
+      // 4. AUTO-LEARN MAPPING
+      if (article.sourceCategory && article.category) {
+        chrome.storage.sync.get({ mapping: [] }, (settings) => {
+          const mapping = settings.mapping;
+          const sourceCatLower = article.sourceCategory.toLowerCase().trim();
+          const targetCat = article.category;
+          
+          // Check if this source category is already mapped to the target
+          const exists = mapping.some(m => m.keyword.toLowerCase().trim() === sourceCatLower && m.category === targetCat);
+          
+          if (!exists) {
+            // Check if it's mapped to something else, if so, we might want to update it or leave it. 
+            // For now, let's just add new unique mappings.
+            mapping.push({ keyword: article.sourceCategory.trim(), category: targetCat });
+            chrome.storage.sync.set({ mapping: mapping }, () => {
+              console.log('Auto-Learned new mapping:', article.sourceCategory, '->', targetCat);
+            });
+          }
+        });
+      }
 
       statusDiv.style.color = 'green';
       statusDiv.innerHTML = 'Filled Post Successfully &checkmark;';
@@ -244,6 +329,59 @@ document.addEventListener('DOMContentLoaded', () => {
       statusDiv.textContent = 'Error: ' + e.message;
     }
   });
+
+  function calculateCategory(article, wpCategories, targetDomain) {
+    if (!wpCategories || wpCategories.length === 0) return "";
+
+    return new Promise((resolve) => {
+      chrome.storage.sync.get({ mapping: [] }, (settings) => {
+        const title = (article.title || "").toLowerCase();
+        const content = (article.content || "").toLowerCase();
+        const sourceCat = (article.sourceCategory || "").toLowerCase();
+        const sourceTags = (article.sourceTags || []).map(t => t.toLowerCase());
+
+        const scores = wpCategories.map(cat => {
+          let score = 0;
+          const catName = cat.name.toLowerCase().trim();
+
+          // 1. User-Defined Mapping (FROM SETTINGS) - HIGHEST PRIORITY
+          settings.mapping.forEach(m => {
+            if (m.category.toLowerCase().trim() === catName) {
+              const kw = m.keyword.toLowerCase().trim();
+              if (title.includes(kw)) score += 60;
+              if (sourceTags.includes(kw)) score += 40;
+              if (content.includes(kw)) score += 10;
+            }
+          });
+
+          // 2. Direct Match (Source Category -> WP Category)
+          if (sourceCat === catName) score += 50;
+          
+          // 3. Keyword Scoring (Cat Name in Title/Content)
+          if (title.includes(catName)) score += 20;
+          if (sourceTags.includes(catName)) score += 15;
+          
+          // Fuzzy match count in content
+          const catRegex = new RegExp("\\b" + catName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + "\\b", "gi");
+          const matches = content.match(catRegex);
+          if (matches) score += matches.length * 2;
+
+          return { name: cat.name, score: score };
+        });
+
+        const sorted = scores.filter(s => s.score > 0).sort((a, b) => b.score - a.score);
+        
+        if (sorted.length > 0) {
+          console.log('Classification Scores:', sorted);
+          resolve(sorted[0].name);
+        } else {
+          // Final Fallback: try to find "Uncategorized" or return empty
+          const fallback = wpCategories.find(c => c.name.toLowerCase() === 'uncategorized');
+          resolve(fallback ? fallback.name : "");
+        }
+      });
+    });
+  }
 
   async function downloadImageAsJpg(url, filename) {
     try {

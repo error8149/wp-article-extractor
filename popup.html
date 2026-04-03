@@ -12,7 +12,23 @@
       color: #1d2327;
       background: #f0f0f1;
     }
-    h2 { margin-top: 0; font-size: 16px; color: #2271b1; }
+    h2 { margin: 0; font-size: 16px; color: #2271b1; }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .settings-link {
+      cursor: pointer;
+      font-size: 18px;
+      text-decoration: none;
+      color: #2271b1;
+      transition: transform 0.2s;
+    }
+    .settings-link:hover {
+      transform: rotate(45deg);
+    }
     .btn {
       width: 100%;
       padding: 10px;
@@ -70,6 +86,11 @@
 </head>
 <body>
 
+  <div class="header">
+    <h2>WP Article Extractor</h2>
+    <a href="#" id="settingsBtn" class="settings-link" title="Settings">⚙️</a>
+  </div>
+
   <!-- STEP 1: EXTRACT (Visible on Article Page) -->
   <div id="extractSection" class="panel">
     <h2>1. Extract Article</h2>
@@ -84,52 +105,21 @@
     <label for="categoryInput">Category:</label>
     <input type="text" id="categoryInput" list="categories" placeholder="Select or type..." />
     <datalist id="categories">
-      <option value="Agriculture"></option>
-      <option value="Agriculture Tweets"></option>
-      <option value="Aiman Khattak"></option>
-      <option value="Aiza Dogar"></option>
-      <option value="Articles"></option>
-      <option value="Bleed Green"></option>
-      <option value="Blogs"></option>
-      <option value="Commerce & Trade"></option>
-      <option value="Dr Farrukh Saleem"></option>
-      <option value="Dr. Ashfaq Hassan"></option>
       <option value="Economy"></option>
-      <option value="Energy"></option>
-      <option value="Energy Tweets"></option>
       <option value="Finance & business"></option>
-      <option value="Finance & Business Tweets"></option>
-      <option value="General"></option>
-      <option value="Hanzala Khan"></option>
-      <option value="Haris"></option>
-      <option value="Hilal publishing"></option>
-      <option value="Hira Tahir"></option>
-      <option value="Hira Zafar"></option>
-      <option value="India"></option>
+      <option value="Commerce & Trade"></option>
+      <option value="Energy"></option>
+      <option value="Agriculture"></option>
       <option value="Industry & Production"></option>
       <option value="IT"></option>
-      <option value="IT Tweets"></option>
-      <option value="Khakan Najeeb"></option>
-      <option value="Khurram Shehzad"></option>
-      <option value="M. Waseem"></option>
-      <option value="Maria Mansab"></option>
-      <option value="Military and the people of Pakistan"></option>
       <option value="Mines & Minerals"></option>
-      <option value="Mines & Minerals Tweet"></option>
-      <option value="Muhammad Hamza Minhas"></option>
-      <option value="Our Contributors"></option>
-      <option value="Political Prism"></option>
-      <option value="Rimsha Nawaz"></option>
-      <option value="Security"></option>
       <option value="SIFC"></option>
-      <option value="Social Contract"></option>
+      <option value="Articles"></option>
       <option value="Stories"></option>
-      <option value="Syeda Duaa Naqvi"></option>
-      <option value="Taimoor Mustafa"></option>
-      <option value="Tweet"></option>
-      <option value="Uncategorized"></option>
+      <option value="Blogs"></option>
+      <option value="Tweets"></option>
       <option value="Videos"></option>
-      <option value="Zaeem ul Hassan"></option>
+      <option value="Uncategorized"></option>
     </datalist>
 
     <button id="pasteBtn" class="btn">Auto Fill WordPress</button>
