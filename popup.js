@@ -51,13 +51,19 @@ document.addEventListener('DOMContentLoaded', () => {
       
       // Also copy text to clipboard as convenience
       let textLines = [];
-      if (data.author) textLines.push(data.author);
-      if (data.date) textLines.push("Published Date: " + data.date);
-      if (data.source) textLines.push("Published In: " + data.source);
+      if (data.author && data.author !== 'undefined') {
+        // For clipboard, we use text content if it's HTML
+        const temp = document.createElement('div');
+        temp.innerHTML = data.author;
+        textLines.push(temp.innerText);
+      }
+      if (data.date && data.date !== 'undefined') textLines.push("Published Date: " + data.date);
+      if (data.source && data.source !== 'undefined') textLines.push("Published In: " + data.source);
       if (textLines.length) textLines.push("");
       
       if (data.chunks) {
         data.chunks.forEach(c => {
+           if (!c || !c.content || c.content === 'undefined') return;
            if (c.type === 'paragraph' || c.type === 'heading') {
              textLines.push(c.content);
              textLines.push("");
@@ -110,18 +116,18 @@ document.addEventListener('DOMContentLoaded', () => {
           if (window.wp.blocks.createBlock) {
              var blocks = [];
              
-             // Metadata - Exact User Requested Format
-             if (d.author) {
+             // Metadata Header
+             if (d.author && d.author !== 'undefined' && d.author.trim() !== '') {
                blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: d.author }));
              }
-             if (d.date) {
+             if (d.date && d.date !== 'undefined' && d.date.trim() !== '') {
                blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: '<strong>Published Date:</strong> ' + d.date }));
              }
-             if (d.source) {
-               blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: '<strong>Published In:</strong> ' + d.source }));
+             if (d.source && d.source !== 'undefined' && d.source.trim() !== '') {
+               blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: '<strong>Published On:</strong> ' + d.source }));
              }
              
-             // Add a spacer if we have metadata
+             // Add a spacer block
              if (blocks.length > 0) {
                blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: '' }));
              }
@@ -129,6 +135,8 @@ document.addEventListener('DOMContentLoaded', () => {
              if (d.chunks && d.chunks.length > 0) {
                for (var i = 0; i < d.chunks.length; i++) {
                  var c = d.chunks[i];
+                 if (!c || !c.content || c.content === 'undefined') continue;
+
                  if (c.type === 'paragraph') {
                     blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: c.content }));
                  } else if (c.type === 'heading') {
@@ -138,7 +146,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     var rawBlocks = window.wp.blocks.rawHandler({ HTML: c.content });
                     if (rawBlocks && rawBlocks.length > 0) {
                        for(var j=0; j<rawBlocks.length; j++) {
-                          blocks.push(rawBlocks[j]);
+                          if (rawBlocks[j]) blocks.push(rawBlocks[j]);
                        }
                     }
                  }
@@ -146,7 +154,11 @@ document.addEventListener('DOMContentLoaded', () => {
              }
 
              if (blocks.length > 0) {
-               window.wp.data.dispatch('core/block-editor').resetBlocks(blocks);
+                // Final filtering to ensure no invalid blocks
+                var finalBlocks = blocks.filter(function(b) { return b && typeof b === 'object'; });
+                if (finalBlocks.length > 0) {
+                   window.wp.data.dispatch('core/block-editor').resetBlocks(finalBlocks);
+                }
              }
           }
 
@@ -160,7 +172,12 @@ document.addEventListener('DOMContentLoaded', () => {
               // 1. Core Data API (Preferred way to persist state)
               try {
                 var categories = window.wp.data.select('core').getEntityRecords('taxonomy', 'category', { per_page: -1 });
-                if (categories && categories.length > 0) {
+                if (!categories) {
+                    // Try again if data isn't ready
+                    setTimeout(trySetCategory, 1000);
+                    return;
+                }
+                if (categories.length > 0) {
                   var matched = categories.find(function(c) {
                     return c.name.toLowerCase().trim() === targetName;
                   });
@@ -200,7 +217,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 var labels = document.querySelectorAll('.components-checkbox-control__label');
                 for (var j = 0; j < labels.length; j++) {
                   var labelText = labels[j].innerText.toLowerCase().trim();
-                  if (namesToSelect.indexOf(labelText) !== -1) {
+                  // Remove common hierarchical prefixes like dashes and whitespace
+                  var cleanLabelText = labelText.replace(/^[—–\-\s]+/, '').trim();
+                  
+                  if (namesToSelect.indexOf(cleanLabelText) !== -1 || namesToSelect.indexOf(labelText) !== -1) {
                     var forId = labels[j].getAttribute('for');
                     if (forId) {
                       var cb = document.getElementById(forId);
