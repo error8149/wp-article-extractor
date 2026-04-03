@@ -38,6 +38,28 @@
     let extractedAuthor = article.byline || '';
     let extractedSource = article.siteName || window.location.hostname;
     
+    // Extract Cover Image
+    let coverImage = '';
+    const imgSelectors = [
+      'meta[property="og:image"]',
+      'meta[name="twitter:image"]',
+      'link[rel="image_src"]'
+    ];
+    for (let sel of imgSelectors) {
+      const el = document.querySelector(sel);
+      if (el) {
+        coverImage = el.content || el.getAttribute('href');
+        if (coverImage) break;
+      }
+    }
+    // Fallback: first image in article content if no meta image
+    if (!coverImage && article.content) {
+      const temp = document.createElement('div');
+      temp.innerHTML = article.content;
+      const firstImg = temp.querySelector('img');
+      if (firstImg) coverImage = firstImg.src;
+    }
+    
     // Check various sources for date
     const dateSelectors = [
       'time',
@@ -225,6 +247,7 @@
       author: extractedAuthor,
       date: extractedDate,
       source: extractedSource,
+      coverImage: coverImage,
       chunks: chunks
     };
   } catch (err) {

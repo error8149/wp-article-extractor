@@ -44,6 +44,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
       await chrome.storage.local.set({ storedArticle: data });
       
+      // Auto Download Cover Image as JPG
+      if (data.coverImage) {
+        downloadImageAsJpg(data.coverImage, (data.title || "article") + "-cover.jpg");
+      }
+      
       // Also copy text to clipboard as convenience
       let textLines = [];
       if (data.author) textLines.push(data.author);
@@ -219,5 +224,34 @@ document.addEventListener('DOMContentLoaded', () => {
       statusDiv.textContent = 'Error: ' + e.message;
     }
   });
+
+  async function downloadImageAsJpg(url, filename) {
+    try {
+      const response = await fetch(url);
+      const blob = await response.blob();
+      const img = new Image();
+      img.src = URL.createObjectURL(blob);
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.width && canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.fillStyle = 'white'; // White background for transparent PNGs
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0);
+        
+        const jpgUrl = canvas.toDataURL('image/jpeg', 0.9);
+        chrome.downloads.download({
+          url: jpgUrl,
+          filename: filename.replace(/[/\\?%*:|"<>]/g, '-'), // Santize filename
+          saveAs: false
+        });
+        URL.revokeObjectURL(img.src);
+      };
+    } catch (e) {
+      console.error('Image download failed:', e);
+    }
+  }
 
 });
