@@ -17,7 +17,11 @@
       '.author-info', '.entry-footer', '.post-footer',
       '.disqus_thread', '#disqus_thread',
       '.pp-new-thumb', '.news_list',
-      '.elementor-widget-cmsmasters-post-excerpt', '.sharethis-inline-share-buttons'
+      '.elementor-widget-cmsmasters-post-excerpt', '.sharethis-inline-share-buttons',
+      '.wp-caption-text', '.post-excerpt', '.entry-excerpt', '.excerpt',
+      '.related-article', '.tags-container', '.post-tags', '.share-icons',
+      '.av-ads', '.av-adLabel', '#mobpsl', '.social-share-column',
+      '.cmsmasters-post-title', '.elementor-widget-cmsmasters-post-content h1'
     ];
     junkSelectors.forEach(selector => {
       try {
@@ -83,10 +87,13 @@
       'time',
       'meta[property="article:published_time"]',
       'meta[name="publish-date"]',
+      'meta[name="pubdate"]',
       '.ListnewsDate',
       '.entry-date',
       '.post-date',
-      '.date'
+      '.date',
+      '.published-on',
+      '.article-date'
     ];
     
     for (let sel of dateSelectors) {
@@ -105,12 +112,16 @@
       try {
         const jsonLdScripts = document.querySelectorAll('script[type="application/ld+json"]');
         for (let s of jsonLdScripts) {
-          const data = JSON.parse(s.innerText);
-          const d = data.datePublished || data.dateModified || (data["@graph"] && data["@graph"].find(item => item.datePublished)?.datePublished);
-          if (d) {
-            extractedDate = d;
-            break;
+          const dataArray = JSON.parse(s.innerText);
+          const dataList = Array.isArray(dataArray) ? dataArray : [dataArray];
+          for (let data of dataList) {
+             const d = data.datePublished || data.dateModified || (data["@graph"] && data["@graph"].find(item => item.datePublished)?.datePublished);
+             if (d) {
+               extractedDate = d;
+               break;
+             }
           }
+          if (extractedDate) break;
         }
       } catch (e) {}
     }
@@ -131,7 +142,7 @@
     }
 
     // Multi-author support with deduplication
-    const authorLinks = document.querySelectorAll('a[rel="author"], a[href*="/author/"], .author a, .byline a');
+    const authorLinks = document.querySelectorAll('a[rel="author"], a[href*="/author/"], .author a, .byline a, .entry-author a');
     if (authorLinks && authorLinks.length > 0) {
       const seenNames = new Set();
       const authorArray = [];
@@ -150,12 +161,14 @@
         const authorMeta = document.querySelector('meta[name="author"]');
         if (authorMeta) extractedAuthor = authorMeta.content;
       }
-      extractedAuthor = extractedAuthor.replace(/^By\s+/i, '').trim();
+      if (extractedAuthor) {
+        extractedAuthor = extractedAuthor.replace(/^By\s+/i, '').trim();
+      }
     }
     
     // Ignore publication names in author field
-    const ignoreAuthors = ["MG News", "Mettis Global", "Mettis Link News", "Admin"];
-    if (ignoreAuthors.some(name => extractedAuthor.toLowerCase().includes(name.toLowerCase()))) {
+    const ignoreAuthors = ["MG News", "Mettis Global", "Mettis Link News", "Admin", "Associated Press of Pakistan", "APP"];
+    if (extractedAuthor && ignoreAuthors.some(name => extractedAuthor.toLowerCase().includes(name.toLowerCase()))) {
       extractedAuthor = "";
     }
 
@@ -163,7 +176,7 @@
     tempDiv.innerHTML = article.content;
 
     // Post-Readability cleanup: remove any surviving junk elements
-    tempDiv.querySelectorAll('script, style, noscript, iframe, ins, .adsbygoogle, .mt-20, picture').forEach(el => el.remove());
+    tempDiv.querySelectorAll('script, style, noscript, iframe, ins, .adsbygoogle, .mt-20, picture, .wp-caption-text').forEach(el => el.remove());
 
     // Remove HTML comment nodes (they become visible text like ".entry-header", "CONTENT END 1")
     function removeComments(node) {
@@ -228,9 +241,8 @@
       return false;
     }
     
-    // Prefix to remove: e.g. "March 25, 2026 (MLN):"
-    // Prefix to remove: e.g. "March 25, 2026 (MLN):", "ISLAMABAD, Mar 29 (APP):", or "ISLAMABAD:"
-    const prefixRegex = /^(([A-Z][a-z]+\s+\d{1,2}(,\s+\d{4})?)?\s*(\([^)]+\))?\s*[:\-]\s*|[A-Z]{2,}(,\s+[A-Z][a-z]+\s+\d{1,2})?\s*(\([^)]+\))?\s*[:\-]\s*)/i;
+    // Final robust Dateline/Prefix removal regex (Handles "CITY/CITY, (Country):", "Day, Month Day, Year:", etc.)
+    const prefixRegex = /^(([A-Z][a-z]+,\s*)?([A-Z\s\/,]{2,})?\s*([A-Z][a-z]+\s+\d{1,2}(,\s+\d{4})?)?\s*(\([^)]+\))?\s*[:\-\u2013\u2014]\s*)/i;
     let prefixRemoved = false;
 
     let contentEndReached = false;
@@ -248,7 +260,6 @@
            // Check for CONTENT END within the paragraph text
            const lowerCleaned = cleaned.toLowerCase();
            if (lowerCleaned.includes('content end') || lowerCleaned.includes('recommended posts')) {
-             console.log("Found CONTENT END marker in paragraph, stopping.");
              contentEndReached = true;
              // Try to truncate the paragraph before the marker if possible
              const markerPos = lowerCleaned.search(/content\s*end|recommended\s*posts/);
@@ -262,18 +273,18 @@
 
            // Initial prefix cleanup (handling tags like <strong>March...</strong>)
            if (!prefixRemoved) {
-             // Create a version without tags to test against the regex
              const plainText = cleaned.replace(/<[^>]*>/g, '').trim();
              const match = plainText.match(prefixRegex);
              if (match) {
-               // If matched, we need to remove the matched text from the HTML version
-               // A safe way is to find the marker after the prefix (usually a colon)
-               const colonIdx = cleaned.indexOf(':');
-               if (colonIdx !== -1 && colonIdx < 100) { // Safety check on index length
-                 cleaned = cleaned.substring(colonIdx + 1).trim();
-                 prefixRemoved = true;
+               const sepRegex = /[:\-\u2013\u2014]/;
+               const sepMatch = cleaned.match(sepRegex);
+               if (sepMatch) {
+                 const sepIdx = cleaned.indexOf(sepMatch[0]);
+                 if (sepIdx < 120) {
+                   cleaned = cleaned.substring(sepIdx + 1).trim();
+                   prefixRemoved = true;
+                 }
                } else {
-                 // Fallback: just use the plain text if we can't safely strip HTML
                  cleaned = plainText.replace(match[0], '').trim();
                  prefixRemoved = true;
                }
@@ -296,8 +307,16 @@
 
       for (let node of container.childNodes) {
         if (contentEndReached) break;
-        // Skip comment nodes entirely
         if (node.nodeType === Node.COMMENT_NODE) continue;
+        
+        // Skip specific junk nodes by class/id (safety)
+        if (node.nodeType === Node.ELEMENT_NODE) {
+           const classList = node.className || "";
+           if (typeof classList === 'string' && (classList.includes('excerpt') || classList.includes('related') || classList.includes('sidebar'))) {
+             continue;
+           }
+        }
+
         if (node.nodeType === Node.TEXT_NODE) {
           const text = node.textContent;
           if (text !== 'undefined' && text !== null) {
@@ -312,13 +331,10 @@
           flush();
           if (contentEndReached) break;
           const lower = node.innerText.toLowerCase();
-          
-          // Double check for content end inside table/list text
           if (lower.includes('content end') || lower.includes('recommended posts')) {
             contentEndReached = true;
             break;
           }
-
           const isCopyright = lower.includes('copyright') && (lower.includes('mettis') || lower.includes('global'));
           const isAd = lower.includes('ad powered by advergic.com');
           if (!isCopyright && !isAd) {
@@ -346,8 +362,6 @@
         } else if (tag === 'img') {
           flush();
           if (contentEndReached) break;
-          
-          // Helper to get best image URL (handling lazy loading)
           const getImgUrl = (img) => {
             const attrs = ['data-src', 'data-lazy-src', 'original-src', 'data-original-src', 'src'];
             for (let attr of attrs) {
@@ -356,34 +370,24 @@
             }
             return img.src;
           };
-
           const url = getImgUrl(node);
-          
-          // Filtering logic (No garbage images)
           const isJunk = () => {
             const junkKws = ['icon', 'logo', 'avatar', 'social', 'button', 'ad-', 'advert', 'loading', 'placeholder', 'search', 'menu', 'nav', 'sidebar', 'footer', 'widget'];
             const idClass = (node.id + ' ' + node.className).toLowerCase();
             if (junkKws.some(kw => idClass.includes(kw) || url.toLowerCase().includes(kw))) return true;
-            
-            // Filter by size if attributes exist
             const w = parseInt(node.getAttribute('width') || node.style.width);
             const h = parseInt(node.getAttribute('height') || node.style.height);
             if (w > 0 && w < 100) return true;
             if (h > 0 && h < 100) return true;
-            
-            // Skip if it's likely the cover image (already handled)
             if (coverImage && url === coverImage) return true;
-            
             return false;
           };
-
           if (url && !isJunk()) {
             chunks.push({ type: 'image', content: url });
           }
         } else if (tag === 'br') {
           currentPara += " ";
         } else {
-          // Inline elements (span, strong, etc.)
           if (node.outerHTML) {
             if (!node.outerHTML.includes('undefined')) {
               currentPara += node.outerHTML;
@@ -398,13 +402,11 @@
       flush();
     }
 
-    // CRITICAL: iterate childNodes exactly like the working GitHub version
     for (let c of tempDiv.childNodes) {
       if (contentEndReached) break;
       processNode(c);
     }
 
-    // Junk text patterns to filter out
     const junkPatterns = [
       /^\.entry-/i, /^#post-/i, /^#main$/i, /^post content goes here$/i,
       /^author box$/i, /^wordrpess comments/i, /^wordpress comments/i,
@@ -412,47 +414,79 @@
       /^advertisement$/i, /^undefined$/i, /^\s*$/
     ];
 
-    // Final safety: filter out junk and empty content
-    const safeChunks = chunks.filter(c => {
+    let safeChunks = chunks.filter(c => {
       if (!c || !c.content || c.content.trim() === '') return false;
       const text = c.content.replace(/<[^>]*>/g, '').trim();
       if (!text) return false;
       return !junkPatterns.some(p => p.test(text));
     });
 
-    // NEW: Extract source category and tags for intelligent mapping
+    // Enhanced Duplication Check (Check first 3 chunks for overlap)
+    // Common on news sites where an excerpt or summary is repeated at the start of the body
+    for (let i = 0; i < Math.min(2, safeChunks.length - 1); i++) {
+        const current = safeChunks[i].content.replace(/<[^>]*>/g, '').trim();
+        const next = safeChunks[i+1].content.replace(/<[^>]*>/g, '').trim();
+        
+        if (current.length > 40 && next.length > 40) {
+            // Check if one is a subset of the other (accounting for small differences like datelines)
+            if (next.includes(current) || current.includes(next) || 
+                next.substring(0, 100).includes(current.substring(0, 100)) ||
+                current.substring(0, 100).includes(next.substring(0, 100))) {
+                
+                // If current has a dateline but next doesn't, keep current (but strip it later)
+                // Usually we want to remove the shorter summary chunk
+                if (current.length < next.length) {
+                    safeChunks.splice(i, 1);
+                    i--; // Re-check this position
+                } else {
+                    safeChunks.splice(i+1, 1);
+                }
+            }
+        }
+    }
+
     let sourceCategory = '';
     let sourceTags = [];
 
-    // Category extraction
     const categorySelectors = [
       'meta[property="article:section"]',
       'meta[name="category"]',
       '.breadcrumb .current',
       '.breadcrumbs a:last-child',
       '.post-category a',
-      '.entry-categories a',
-      '.g1-breadcrumbs a:nth-last-child(2)', // ProPakistani Lens
+      '.entry-category a',
+      '.news-category a',
+      '.category-name',
+      '.category-links a',
+      '.samaa-category',
+      '.propakistani-lens-category',
+      '.category-label',
+      '.breadcrumb li:last-child',
+      '.elementor-widget-cmsmasters-nav-menu__item-link-top',
+      '.g1-breadcrumbs a:nth-last-child(2)',
       'article[class*="category-"]',
       'body[class*="category-"]'
     ];
     for (let sel of categorySelectors) {
       const el = document.querySelector(sel);
       if (el) {
+        if ((sel.startsWith('article') || sel.startsWith('body')) && sel.includes('category-')) {
+            const match = el.className.match(/category-([a-z0-9-]+)/i);
+            if (match) {
+                sourceCategory = match[1].replace(/-/g, ' ');
+                break;
+            }
+        }
         sourceCategory = el.content || el.textContent;
         if (sourceCategory) break;
       }
     }
 
-    // Tags extraction initialization
     const tagSet = new Set();
-
-    // JSON-LD Fallback for Category and Tags
     try {
       const jsonLdScripts = document.querySelectorAll('script[type="application/ld+json"]');
       for (let s of jsonLdScripts) {
         const data = JSON.parse(s.innerText);
-        // Check for articleSection (could be string or array)
         const checkSection = (obj) => {
           const section = obj.articleSection || (obj["@graph"] && obj["@graph"].find(item => item.articleSection)?.articleSection);
           if (section) {
@@ -463,8 +497,6 @@
         };
         const section = checkSection(data);
         if (section && !sourceCategory) sourceCategory = section;
-
-        // Check for keywords
         const checkKeywords = (obj) => {
           const kw = obj.keywords || (obj["@graph"] && obj["@graph"].find(item => item.keywords)?.keywords);
           if (kw) return Array.isArray(kw) ? kw : kw.split(',');
@@ -480,8 +512,13 @@
       'meta[name="keywords"]',
       '.post-tags a',
       '.entry-tags a',
+      '.tags-links a',
+      '.tag-item a',
+      '.tag-cloud a',
+      '.tags-list a',
+      '.keyword-links a',
       'a[rel="tag"]',
-      '.g1-tags a' // ProPakistani tags
+      '.g1-tags a'
     ];
     for (let sel of tagSelectors) {
       const els = document.querySelectorAll(sel);
@@ -499,7 +536,7 @@
     
     return {
       title: article.title || document.title,
-      category: '', // Handled by popup.js calculateCategory
+      category: '', 
       author: extractedAuthor || '',
       date: extractedDate || '',
       source: extractedSource || '',

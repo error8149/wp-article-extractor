@@ -214,14 +214,35 @@ document.addEventListener('DOMContentLoaded', () => {
                }
             }
 
-            // 2.5 SET TAGS
-            // 2.5 SET TAGS
+            // 2.5 SET TAGS (Improved with Name Support)
             if (s.autoTags && d.sourceTags && d.sourceTags.length > 0) {
               try {
-                 window.wp.data.dispatch('core/editor').editPost({ tags: d.sourceTags });
-                 console.log('Suggested Tags injected:', d.sourceTags);
+                // Fetch existing tags to match names to IDs
+                var existingTags = window.wp.data.select('core').getEntityRecords('taxonomy', 'post_tag', { per_page: 100 });
+                var tagIds = [];
+                var tagsToCreate = [];
+
+                d.sourceTags.forEach(function(tagName) {
+                  var lowerName = tagName.toLowerCase().trim();
+                  var matched = existingTags ? existingTags.find(t => t.name.toLowerCase().trim() === lowerName) : null;
+                  if (matched) {
+                    tagIds.push(matched.id);
+                  } else {
+                    // In a real scenario, we might want to create the tag, 
+                    // but for now, we'll try to just push the name if the API supports it 
+                    // or just log that it needs to be created.
+                    // Gutenberg's editPost often accepts names in some contexts, but IDs are safer.
+                    tagsToCreate.push(tagName);
+                  }
+                });
+
+                if (tagIds.length > 0) {
+                  window.wp.data.dispatch('core/editor').editPost({ tags: tagIds });
+                }
+                
+                console.log('Tags matched and injected:', tagIds, 'Remaining names:', tagsToCreate);
               } catch (e) {
-                 console.warn('Tag injection failed:', e);
+                console.warn('Tag injection failed:', e);
               }
             }
 
@@ -348,9 +369,11 @@ document.addEventListener('DOMContentLoaded', () => {
           settings.mapping.forEach(m => {
             if (m.category.toLowerCase().trim() === catName) {
               const kw = m.keyword.toLowerCase().trim();
-              if (title.includes(kw)) score += 60;
-              if (sourceTags.includes(kw)) score += 40;
-              if (content.includes(kw)) score += 10;
+              const kwRegex = new RegExp("\\b" + kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + "\\b", "gi");
+              
+              if (kwRegex.test(title)) score += 60;
+              if (sourceTags.some(t => kwRegex.test(t))) score += 40;
+              if (kwRegex.test(content)) score += 10;
             }
           });
 
