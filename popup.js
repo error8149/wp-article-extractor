@@ -167,11 +167,11 @@ document.addEventListener('DOMContentLoaded', () => {
             // 2. SET CONTENT (Template Based)
             if (window.wp.blocks.createBlock) {
                 let contentHtml = s.postTemplate || '';
-                contentHtml = contentHtml.replace('{{title}}', d.title || '');
-                contentHtml = contentHtml.replace('{{author}}', d.author || '');
-                contentHtml = contentHtml.replace('{{date}}', d.date || '');
-                contentHtml = contentHtml.replace('{{source}}', d.source || '');
-                contentHtml = contentHtml.replace('{{prefilledCategories}}', s.prefilledCategories || '');
+                contentHtml = contentHtml.replace(/{{title}}/g, d.title || '');
+                contentHtml = contentHtml.replace(/{{author}}/g, d.author || '');
+                contentHtml = contentHtml.replace(/{{date}}/g, d.date || '');
+                contentHtml = contentHtml.replace(/{{source}}/g, d.source || '');
+                contentHtml = contentHtml.replace(/{{prefilledCategories}}/g, s.prefilledCategories || '');
                
                // We handle {{content}} separately to preserve block structures
                var parts = contentHtml.split('{{content}}');
@@ -452,22 +452,43 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function formatDate(dateStr, format) {
-    if (!dateStr || !format) return dateStr;
+    if (!dateStr) return '';
+    const safeFormat = ((format || 'MMMM D, YYYY').trim() || 'MMMM D, YYYY');
     const d = new Date(dateStr);
     if (isNaN(d.getTime())) return dateStr;
 
+    const day = String(d.getDate()).padStart(2, '0');
+    const monthIndex = d.getMonth();
+    const year = d.getFullYear();
+    const hours = String(d.getHours()).padStart(2, '0');
+    const mins = String(d.getMinutes()).padStart(2, '0');
     const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     const shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-    return format
-      .replace(/YYYY/g, d.getFullYear())
-      .replace(/YY/g, String(d.getFullYear()).slice(-2))
-      .replace(/MMMM/g, months[d.getMonth()])
-      .replace(/MMM/g, shortMonths[d.getMonth()])
-      .replace(/MM/g, String(d.getMonth() + 1).padStart(2, '0'))
-      .replace(/M/g, d.getMonth() + 1)
-      .replace(/DD/g, String(d.getDate()).padStart(2, '0'))
-      .replace(/D/g, d.getDate());
+    const tokens = {
+      YYYY: year,
+      YY: String(year).slice(-2),
+      MMMM: months[monthIndex],
+      MMM: shortMonths[monthIndex],
+      Month: months[monthIndex],
+      month: months[monthIndex],
+      Mon: shortMonths[monthIndex],
+      mon: shortMonths[monthIndex],
+      MM: String(monthIndex + 1).padStart(2, '0'),
+      M: monthIndex + 1,
+      DD: day,
+      D: parseInt(day, 10),
+      HH: hours,
+      H: parseInt(hours, 10),
+      mm: mins,
+      m: parseInt(mins, 10)
+    };
+
+    const escapeRegex = token => token.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+    const orderedTokens = Object.keys(tokens).sort((a, b) => b.length - a.length);
+    const tokenRegex = new RegExp(orderedTokens.map(escapeRegex).join('|'), 'g');
+
+    return safeFormat.replace(tokenRegex, match => tokens[match] ?? match);
   }
 
 });

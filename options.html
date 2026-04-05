@@ -5,279 +5,220 @@
   <title>WP Extractor Settings</title>
   <style>
     :root {
-      --primary: #4f46e5;
-      --primary-hover: #4338ca;
-      --bg: #f8fafc;
-      --card-bg: #ffffff;
-      --text-main: #1e293b;
-      --text-muted: #64748b;
-      --border: #e2e8f0;
-      --danger: #ef4444;
-      --success: #22c55e;
+      --accent: #4f46e5;
+      --border: #e5e7eb;
+      --text: #111827;
+      --muted: #4b5563;
     }
 
-    body { 
-      font-family: 'Inter', system-ui, -apple-system, sans-serif; 
-      margin: 0; 
-      padding: 40px 20px; 
-      background: var(--bg); 
-      color: var(--text-main);
-      line-height: 1.5;
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      margin: 0;
+      padding: 20px;
+      background: #fff;
+      color: var(--text);
     }
 
     .container {
-      max-width: 800px;
-      margin: auto;
-    }
-
-    header {
+      max-width: 760px;
+      margin: 0 auto;
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 30px;
+      flex-direction: column;
+      gap: 18px;
     }
 
-    h1 { 
-      margin: 0; 
-      font-size: 1.8rem; 
-      font-weight: 800;
-      color: var(--primary);
-      display: flex;
-      align-items: center;
-      gap: 10px;
+    header h1 {
+      margin: 0;
+      font-size: 1.8rem;
     }
 
-    .card { 
-      background: var(--card-bg); 
-      padding: 30px; 
-      border-radius: 12px; 
-      box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1); 
-      margin-bottom: 24px; 
+    section {
       border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 16px;
+      background: #fafafa;
     }
 
-    h2 { 
-      margin-top: 0; 
-      margin-bottom: 20px;
-      font-size: 1.25rem; 
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      gap: 8px;
+    section h2 {
+      margin: 0 0 10px;
+      font-size: 1.1rem;
     }
 
-    textarea { 
-      width: 100%; 
-      height: 140px; 
-      font-family: 'Fira Code', monospace; 
-      padding: 12px; 
-      border: 1px solid var(--border); 
-      border-radius: 8px; 
-      box-sizing: border-box; 
+    textarea,
+    input[type="text"] {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
       font-size: 14px;
-      resize: vertical;
-      transition: border-color 0.2s;
+      font-family: inherit;
+      background: #fff;
     }
 
-    textarea:focus {
+    textarea {
+      min-height: 160px;
+      resize: vertical;
+    }
+
+    textarea:focus,
+    input[type="text"]:focus {
       outline: none;
-      border-color: var(--primary);
-      box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.2);
     }
 
     .chips {
       display: flex;
-      gap: 8px;
       flex-wrap: wrap;
-      margin-top: 12px;
+      gap: 6px;
+      margin-top: 10px;
     }
 
     .chip {
-      background: #eef2ff;
-      color: var(--primary);
-      padding: 4px 12px;
-      border-radius: 9999px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 10px;
       font-size: 12px;
-      font-weight: 600;
       cursor: pointer;
-      border: 1px solid transparent;
-      transition: all 0.2s;
+      background: #fff;
     }
 
     .chip:hover {
-      background: var(--primary);
-      color: white;
+      border-color: var(--accent);
+      color: var(--accent);
     }
 
-    .hint { 
-      font-size: 0.875rem; 
-      color: var(--text-muted); 
-      margin-top: 10px; 
-    }
-
-    .btn { 
-      display: inline-flex;
-      align-items: center;
+    .mapping-controls {
+      display: flex;
       gap: 8px;
-      background: var(--primary); 
-      color: white; 
-      border: none; 
-      padding: 12px 24px; 
-      border-radius: 8px; 
-      cursor: pointer; 
-      font-weight: 600; 
-      font-size: 14px;
-      transition: all 0.2s;
+      margin-bottom: 8px;
     }
 
-    .btn:hover { background: var(--primary-hover); transform: translateY(-1px); }
-    .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text-muted); }
-    .btn-outline:hover { background: #f1f5f9; color: var(--text-main); border-color: var(--text-muted); }
-    .btn-danger { color: var(--danger); border-color: var(--danger); }
-    .btn-danger:hover { background: #fef2f2; border-color: var(--danger); }
-
-    .btn-sm { padding: 6px 12px; font-size: 12px; }
-
-    .row { margin-bottom: 20px; display: flex; align-items: flex-start; gap: 15px; }
-    label { display: flex; align-items: center; gap: 10px; font-weight: 500; cursor: pointer; }
-
-    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
-    table th { 
-      text-align: left; 
-      padding: 12px; 
-      font-size: 12px; 
-      text-transform: uppercase; 
-      color: var(--text-muted); 
-      border-bottom: 2px solid var(--border);
+    .mapping-controls input {
+      flex: 1;
     }
-    table td { padding: 12px; border-bottom: 1px solid var(--border); }
 
-    input[type="text"] { 
-      width: 100%; 
-      padding: 10px; 
-      border: 1px solid var(--border); 
-      border-radius: 6px; 
-      box-sizing: border-box; 
-      transition: all 0.2s;
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
     }
-    input[type="text"]:focus { border-color: var(--primary); outline: none; }
+
+    th,
+    td {
+      text-align: left;
+      padding: 8px;
+      border-bottom: 1px solid var(--border);
+    }
 
     .actions {
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-top: 40px;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
     }
 
-    .status { 
-      position: fixed;
-      bottom: 24px;
-      right: 24px;
-      background: #064e3b;
-      color: #d1fae5;
-      padding: 12px 24px;
-      border-radius: 8px;
-      box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1);
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 10px 16px;
+      font-size: 14px;
+      cursor: pointer;
       font-weight: 600;
-      display: none;
-      animation: slideUp 0.3s ease-out;
     }
 
-    @keyframes slideUp {
-      from { transform: translateY(100%); opacity: 0; }
-      to { transform: translateY(0); opacity: 1; }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .btn-secondary {
+      background: #fff;
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+
+    .status {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      background: var(--accent);
+      color: white;
+      padding: 10px 14px;
+      border-radius: 50px;
+      display: none;
+      font-size: 13px;
     }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
-      <h1>WP Extractor Settings</h1>
-      <button id="resetBtn" class="btn btn-outline btn-danger btn-sm">Reset to Defaults</button>
+      <h1>Settings</h1>
     </header>
-    
-    <div class="card">
+
+    <section>
       <h2>Post Template</h2>
-      <div class="hint">Customize how your extracted article is formatted. Use chips below to insert placeholders.</div>
-      <div style="margin-top: 15px;">
-        <textarea id="postTemplate" placeholder="Enter your template HTML here..."></textarea>
-        <div class="chips">
-          <div class="chip" data-tag="{{title}}">{{title}}</div>
-          <div class="chip" data-tag="{{author}}">{{author}}</div>
-          <div class="chip" data-tag="{{date}}">{{date}}</div>
-          <div class="chip" data-tag="{{source}}">{{source}}</div>
-          <div class="chip" data-tag="{{content}}">{{content}}</div>
-        </div>
+      <p style="margin:0 0 8px; font-size:13px; color: var(--muted);">Use placeholders to insert article data.</p>
+      <textarea id="postTemplate" placeholder="Enter your template..."></textarea>
+      <div class="chips">
+        <div class="chip" data-tag="{{title}}">{{title}}</div>
+        <div class="chip" data-tag="{{author}}">{{author}}</div>
+        <div class="chip" data-tag="{{date}}">{{date}}</div>
+        <div class="chip" data-tag="{{source}}">{{source}}</div>
+        <div class="chip" data-tag="{{prefilledCategories}}">{{prefilledCategories}}</div>
+        <div class="chip" data-tag="{{content}}">{{content}}</div>
       </div>
-    </div>
+    </section>
 
-    <div class="card">
+    <section>
       <h2>Category Mapping</h2>
-      <div class="hint">Train the AI to map source keywords to your WordPress categories.</div>
-      <table id="mappingTable">
-        <thead>
-          <tr>
-            <th>Keyword (Found on Source Site)</th>
-            <th>WordPress Category (Match to)</th>
-            <th style="width: 50px;"></th>
-          </tr>
-        </thead>
-        <tbody id="mappingBody">
-          <!-- Rows will be added here -->
-        </tbody>
-      </table>
-      <button id="addMapping" class="btn btn-outline btn-sm" style="margin-top: 15px;">+ Add New Rule</button>
-    </div>
+      <div class="mapping-controls">
+        <input type="text" id="mappingSearch" placeholder="Search keyword or category">
+        <button id="addMapping" class="btn-secondary">+ Rule</button>
+      </div>
+      <div style="max-height: 260px; overflow-y: auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Keyword</th>
+              <th>WP Category</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="mappingBody"></tbody>
+        </table>
+      </div>
+    </section>
 
-    <div class="card">
-      <h2>Enhanced Options</h2>
+    <section>
+      <h2>Advanced</h2>
       <div class="row">
-        <label>
-          <input type="checkbox" id="autoTags"> 
-          <div>
-            <strong>Smart Tags Extraction</strong>
-            <div class="hint" style="margin: 0;">Automatically extract keywords as tags for your WP post.</div>
-          </div>
-        </label>
+        <label for="dateFormat">Date Format</label>
+        <input type="text" id="dateFormat" placeholder="MMMM D, YYYY">
       </div>
       <div class="row">
-        <label>
-          <input type="checkbox" id="autoDownload">
-          <div>
-            <strong>Auto Image Handling</strong>
-            <div class="hint" style="margin: 0;">Try to identify and download the best quality cover image.</div>
-          </div>
-        </label>
+        <label for="prefilledCategories">Default Categories</label>
+        <input type="text" id="prefilledCategories" placeholder="Economy, Finance">
       </div>
       <div class="row">
-        <label>
-          <input type="checkbox" id="pasteImages">
-          <div>
-            <strong>Paste Images in Article</strong>
-            <div class="hint" style="margin: 0;">Toggle whether to include images from the article body in the WordPress post.</div>
-          </div>
-        </label>
+        <label><input type="checkbox" id="autoTags"> Auto extract tags</label>
       </div>
-      <div class="row" style="flex-direction: column; align-items: stretch;">
-        <label for="dateFormat" style="margin-bottom: 5px;"><strong>Date Format</strong></label>
-        <input type="text" id="dateFormat" placeholder="e.g. MMMM D, YYYY or DD/MM/YYYY">
-        <div class="hint">Use Moment.js/Day.js style tokens (YYYY, MM, DD, MMMM, D).</div>
+      <div class="row">
+        <label><input type="checkbox" id="autoDownload"> Auto download cover image</label>
       </div>
-      <div class="row" style="flex-direction: column; align-items: stretch;">
-        <label for="prefilledCategories" style="margin-bottom: 5px;"><strong>Default Categories (Line 1)</strong></label>
-        <input type="text" id="prefilledCategories" placeholder="e.g. Economy, IT, Finance">
-        <div class="hint">These will appear as the first line in your post.</div>
+      <div class="row">
+        <label><input type="checkbox" id="pasteImages"> Paste images inside article</label>
       </div>
-    </div>
+    </section>
 
     <div class="actions">
-      <div class="hint">Settings are synced across your Chrome profile.</div>
-      <button id="saveBtn" class="btn">Save & Apply Settings</button>
+      <button id="saveBtn" class="btn-primary">Save</button>
+      <button id="resetBtn" class="btn-secondary">Reset</button>
     </div>
   </div>
 
-  <div id="status" class="status">✅ Settings Saved Successfully!</div>
-
+  <div id="status" class="status">Settings saved</div>
   <script src="options.js"></script>
 </body>
 </html>
