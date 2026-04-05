@@ -656,6 +656,46 @@
     {
       "keyword": "radio pakistan",
       "category": "Stories"
+    },
+    {
+      "keyword": "climate finance",
+      "category": "International"
+    },
+    {
+      "keyword": "economic indicators",
+      "category": "Economy"
+    },
+    {
+      "keyword": "budget 2026",
+      "category": "Economy"
+    },
+    {
+      "keyword": "startup funding",
+      "category": "Finance & business"
+    },
+    {
+      "keyword": "govt scheme",
+      "category": "National"
+    },
+    {
+      "keyword": "health advisory",
+      "category": "Health"
+    },
+    {
+      "keyword": "education policy",
+      "category": "Education"
+    },
+    {
+      "keyword": "sports diplomacy",
+      "category": "Stories"
+    },
+    {
+      "keyword": "cyber attack",
+      "category": "IT"
+    },
+    {
+      "keyword": "ai regulation",
+      "category": "IT"
     }
   ],
   "autoTags": true,
@@ -1319,6 +1359,46 @@
     {
       "keyword": "radio pakistan",
       "category": "Stories"
+    },
+    {
+      "keyword": "climate finance",
+      "category": "International"
+    },
+    {
+      "keyword": "economic indicators",
+      "category": "Economy"
+    },
+    {
+      "keyword": "budget 2026",
+      "category": "Economy"
+    },
+    {
+      "keyword": "startup funding",
+      "category": "Finance & business"
+    },
+    {
+      "keyword": "govt scheme",
+      "category": "National"
+    },
+    {
+      "keyword": "health advisory",
+      "category": "Health"
+    },
+    {
+      "keyword": "education policy",
+      "category": "Education"
+    },
+    {
+      "keyword": "sports diplomacy",
+      "category": "Stories"
+    },
+    {
+      "keyword": "cyber attack",
+      "category": "IT"
+    },
+    {
+      "keyword": "ai regulation",
+      "category": "IT"
     }
   ],
   "sourceMapping": {

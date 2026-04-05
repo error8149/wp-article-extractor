@@ -20,9 +20,9 @@ let extractorDefaultsCache = null;
 async function getExtractorDefaults() {
   if (extractorDefaultsCache) return extractorDefaultsCache;
   try {
-    const response = await fetch(DEFAULT_SETTINGS_SOURCE);
-    if (response.ok) {
-      extractorDefaultsCache = await response.json();
+    const result = await new Promise(resolve => chrome.runtime.sendMessage({ type: 'getDefaults' }, resolve));
+    if (result?.defaults) {
+      extractorDefaultsCache = result.defaults;
     }
   } catch (error) {
     console.warn('Could not load extractor defaults', error);

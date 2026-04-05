@@ -5,6 +5,9 @@
   "description": "Extract plain text and inject straight into WordPress.",
   "permissions": ["activeTab", "scripting", "storage", "clipboardWrite", "downloads"],
   "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "service_worker.js"
+  },
   "action": {
     "default_popup": "popup.html"
   },
