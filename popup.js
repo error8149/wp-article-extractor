@@ -139,10 +139,18 @@ document.addEventListener('DOMContentLoaded', () => {
       article.category = chosenCategory;
 
       // Get Settings for template and mapping
-      chrome.storage.sync.get({
-        postTemplate: '{{author}}\n<strong>Published Date:</strong> {{date}}\n<strong>Published On:</strong> {{source}}\n\n{{content}}',
-        autoTags: true
+    chrome.storage.sync.get({
+        postTemplate: '{{prefilledCategories}}\nAuthor: {{author}}\nPublish Date: {{date}}\nPublished In: {{source}}\n\n(PE article)\n\n{{content}}',
+        autoTags: true,
+        pasteImages: true,
+        dateFormat: 'MMMM D, YYYY',
+        prefilledCategories: 'Economy, Finance, IT'
       }, async (settings) => {
+        
+        // Format Date before injection
+        if (article.date && settings.dateFormat) {
+            article.date = formatDate(article.date, settings.dateFormat);
+        }
         
         await chrome.scripting.executeScript({
           target: { tabId: tab.id },
@@ -163,6 +171,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 contentHtml = contentHtml.replace('{{author}}', d.author || '');
                 contentHtml = contentHtml.replace('{{date}}', d.date || '');
                 contentHtml = contentHtml.replace('{{source}}', d.source || '');
+                contentHtml = contentHtml.replace('{{prefilledCategories}}', s.prefilledCategories || '');
                
                // We handle {{content}} separately to preserve block structures
                var parts = contentHtml.split('{{content}}');
@@ -188,18 +197,25 @@ document.addEventListener('DOMContentLoaded', () => {
                  for (var i = 0; i < d.chunks.length; i++) {
                    var c = d.chunks[i];
                    if (!c || !c.content || c.content === 'undefined') continue;
-                   if (c.type === 'paragraph') {
-                      blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: c.content }));
-                   } else if (c.type === 'heading') {
-                      blocks.push(window.wp.blocks.createBlock('core/heading', { content: c.content, level: c.level || 2 }));
-                   } else if (c.type === 'image') {
-                      blocks.push(window.wp.blocks.createBlock('core/image', { url: c.content }));
-                   } else if (c.type === 'html') {
-                      var rawBlocks = window.wp.blocks.rawHandler({ HTML: c.content });
-                      if (rawBlocks && rawBlocks.length > 0) {
-                         for(var j=0; j<rawBlocks.length; j++) if (rawBlocks[j]) blocks.push(rawBlocks[j]);
-                      }
-                   }
+                    if (c.type === 'paragraph') {
+                       blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: c.content }));
+                    } else if (c.type === 'heading') {
+                       blocks.push(window.wp.blocks.createBlock('core/heading', { content: c.content, level: c.level || 2 }));
+                    } else if (c.type === 'image') {
+                       if (s.pasteImages) {
+                         blocks.push(window.wp.blocks.createBlock('core/image', { url: c.content }));
+                       }
+                    } else if (c.type === 'html') {
+                       let htmlContent = c.content;
+                       if (!s.pasteImages) {
+                         // Simple regex to strip images from HTML blocks if disabled
+                         htmlContent = htmlContent.replace(/<img[^>]*>/gi, '');
+                       }
+                       var rawBlocks = window.wp.blocks.rawHandler({ HTML: htmlContent });
+                       if (rawBlocks && rawBlocks.length > 0) {
+                          for(var j=0; j<rawBlocks.length; j++) if (rawBlocks[j]) blocks.push(rawBlocks[j]);
+                       }
+                    }
                  }
                }
 
@@ -433,6 +449,25 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (e) {
       console.error('Image download failed:', e);
     }
+  }
+
+  function formatDate(dateStr, format) {
+    if (!dateStr || !format) return dateStr;
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return dateStr;
+
+    const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+    return format
+      .replace(/YYYY/g, d.getFullYear())
+      .replace(/YY/g, String(d.getFullYear()).slice(-2))
+      .replace(/MMMM/g, months[d.getMonth()])
+      .replace(/MMM/g, shortMonths[d.getMonth()])
+      .replace(/MM/g, String(d.getMonth() + 1).padStart(2, '0'))
+      .replace(/M/g, d.getMonth() + 1)
+      .replace(/DD/g, String(d.getDate()).padStart(2, '0'))
+      .replace(/D/g, d.getDate());
   }
 
 });

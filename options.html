@@ -249,6 +249,25 @@
           </div>
         </label>
       </div>
+      <div class="row">
+        <label>
+          <input type="checkbox" id="pasteImages">
+          <div>
+            <strong>Paste Images in Article</strong>
+            <div class="hint" style="margin: 0;">Toggle whether to include images from the article body in the WordPress post.</div>
+          </div>
+        </label>
+      </div>
+      <div class="row" style="flex-direction: column; align-items: stretch;">
+        <label for="dateFormat" style="margin-bottom: 5px;"><strong>Date Format</strong></label>
+        <input type="text" id="dateFormat" placeholder="e.g. MMMM D, YYYY or DD/MM/YYYY">
+        <div class="hint">Use Moment.js/Day.js style tokens (YYYY, MM, DD, MMMM, D).</div>
+      </div>
+      <div class="row" style="flex-direction: column; align-items: stretch;">
+        <label for="prefilledCategories" style="margin-bottom: 5px;"><strong>Default Categories (Line 1)</strong></label>
+        <input type="text" id="prefilledCategories" placeholder="e.g. Economy, IT, Finance">
+        <div class="hint">These will appear as the first line in your post.</div>
+      </div>
     </div>
 
     <div class="actions">

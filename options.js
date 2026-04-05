@@ -10,7 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Default Settings Constants
   const DEFAULT_SETTINGS = {
-    postTemplate: '(PE article)\n\n{{content}}\n\n<strong>Published Date:</strong> {{date}}\n\n<strong>Source:</strong> {{source}}',
+    postTemplate: '{{prefilledCategories}}\nAuthor: {{author}}\nPublish Date: {{date}}\nPublished In: {{source}}\n\n(PE article)\n\n{{content}}',
     mapping: [
       // Economy & Finance
       { keyword: 'economy', category: 'Economy' },
@@ -147,7 +147,10 @@ document.addEventListener('DOMContentLoaded', () => {
       { keyword: 'radio pakistan', category: 'Stories' }
     ],
     autoTags: true,
-    autoDownload: true
+    autoDownload: true,
+    pasteImages: true,
+    dateFormat: 'MMMM D, YYYY',
+    prefilledCategories: 'Economy, Finance, IT'
   };
 
   // Load Settings
@@ -156,6 +159,9 @@ document.addEventListener('DOMContentLoaded', () => {
       postTemplate.value = items.postTemplate;
       autoTags.checked = items.autoTags;
       autoDownload.checked = items.autoDownload;
+      document.getElementById('pasteImages').checked = items.pasteImages;
+      document.getElementById('dateFormat').value = items.dateFormat;
+      document.getElementById('prefilledCategories').value = items.prefilledCategories;
       
       mappingBody.innerHTML = '';
       items.mapping.forEach(m => addMappingRow(m.keyword, m.category));
@@ -217,7 +223,10 @@ document.addEventListener('DOMContentLoaded', () => {
       postTemplate: postTemplate.value.trim(),
       mapping: mapping,
       autoTags: autoTags.checked,
-      autoDownload: autoDownload.checked
+      autoDownload: autoDownload.checked,
+      pasteImages: document.getElementById('pasteImages').checked,
+      dateFormat: document.getElementById('dateFormat').value.trim(),
+      prefilledCategories: document.getElementById('prefilledCategories').value.trim()
     };
 
     chrome.storage.sync.set(settings, () => {
