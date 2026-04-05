@@ -1,3 +1,36 @@
+const DEFAULT_SETTINGS_SOURCE = chrome.runtime.getURL('default-settings.json');
+const EXTRACTOR_FALLBACKS = {
+  sourceMapping: {
+    'radio.gov.pk': 'Radio Pakistan',
+    'samaa.tv': 'Samaa TV',
+    'dunyanews.tv': 'Dunya News',
+    'tribune.com.pk': 'The Express Tribune',
+    'brecorder.com': 'Business Recorder',
+    'arabnews.com': 'Arab News',
+    'wsj.com': 'The Wall Street Journal',
+    'app.com.pk': 'Associated Press of Pakistan',
+    'mettisglobal.news': 'Mettis Global',
+    'propakistani.pk': 'ProPakistani'
+  },
+  ignoredAuthors: ['MG News', 'Mettis Global', 'Mettis Link News', 'Admin', 'Associated Press of Pakistan', 'APP']
+};
+
+let extractorDefaultsCache = null;
+
+async function getExtractorDefaults() {
+  if (extractorDefaultsCache) return extractorDefaultsCache;
+  try {
+    const response = await fetch(DEFAULT_SETTINGS_SOURCE);
+    if (response.ok) {
+      extractorDefaultsCache = await response.json();
+    }
+  } catch (error) {
+    console.warn('Could not load extractor defaults', error);
+  }
+  extractorDefaultsCache = extractorDefaultsCache || EXTRACTOR_FALLBACKS;
+  return extractorDefaultsCache;
+}
+
 // This script is injected into the web page to extract plain text
 (async function() {
   try {
@@ -35,25 +68,17 @@
 
     if (!article) return { error: 'Could not extract article content.' };
 
+    const defaults = await getExtractorDefaults();
+    const storedSettings = await new Promise(resolve => chrome.storage.sync.get(defaults, resolve));
+    const sourceMappingOverrides = storedSettings.sourceMapping || defaults.sourceMapping || {};
+    const ignoredAuthorList = Array.isArray(storedSettings.ignoredAuthors) ? storedSettings.ignoredAuthors : (defaults.ignoredAuthors || []);
+
 
     let extractedDate = '';
     let extractedAuthor = article.byline || '';
     let extractedSource = article.siteName || window.location.hostname;
     
-    // Source Name Mapping
-    const sourceMapping = {
-      'radio.gov.pk': 'Radio Pakistan',
-      'samaa.tv': 'Samaa TV',
-      'dunyanews.tv': 'Dunya News',
-      'tribune.com.pk': 'The Express Tribune',
-      'brecorder.com': 'Business Recorder',
-      'arabnews.com': 'Arab News',
-      'wsj.com': 'The Wall Street Journal',
-      'app.com.pk': 'Associated Press of Pakistan',
-      'mettisglobal.news': 'Mettis Global',
-      'propakistani.pk': 'ProPakistani'
-    };
-    for (const [domain, friendlyName] of Object.entries(sourceMapping)) {
+    for (const [domain, friendlyName] of Object.entries(sourceMappingOverrides)) {
       if (extractedSource.toLowerCase().includes(domain)) {
         extractedSource = friendlyName;
         break;
@@ -167,8 +192,7 @@
     }
     
     // Ignore publication names in author field
-    const ignoreAuthors = ["MG News", "Mettis Global", "Mettis Link News", "Admin", "Associated Press of Pakistan", "APP"];
-    if (extractedAuthor && ignoreAuthors.some(name => extractedAuthor.toLowerCase().includes(name.toLowerCase()))) {
+    if (extractedAuthor && ignoredAuthorList.some(name => extractedAuthor.toLowerCase().includes(name.toLowerCase()))) {
       extractedAuthor = "";
     }
 

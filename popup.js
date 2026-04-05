@@ -1,3 +1,48 @@
+const POPUP_DEFAULTS_SOURCE = chrome.runtime.getURL('default-settings.json');
+const POPUP_FALLBACK_DEFAULTS = {
+  postTemplate: '{{title}}\n{{author}}\nPublish Date: {{date}}\nPublished In: {{source}}\n\n{{content}}',
+  mapping: [],
+  autoTags: true,
+  autoDownload: true,
+  pasteImages: true,
+  dateFormat: 'MMMM D, YYYY',
+  prefilledCategories: 'Economy, Finance, IT',
+  categoryDictionary: [],
+  sourceMapping: {
+    'radio.gov.pk': 'Radio Pakistan',
+    'samaa.tv': 'Samaa TV',
+    'dunyanews.tv': 'Dunya News',
+    'tribune.com.pk': 'The Express Tribune',
+    'brecorder.com': 'Business Recorder',
+    'arabnews.com': 'Arab News',
+    'wsj.com': 'The Wall Street Journal',
+    'app.com.pk': 'Associated Press of Pakistan',
+    'mettisglobal.news': 'Mettis Global',
+    'propakistani.pk': 'ProPakistani'
+  },
+  ignoredAuthors: ['MG News', 'Mettis Global', 'Mettis Link News', 'Admin', 'Associated Press of Pakistan', 'APP']
+};
+let popupDefaultsCache = null;
+
+async function loadPopupDefaults() {
+  if (popupDefaultsCache) return popupDefaultsCache;
+  try {
+    const response = await fetch(POPUP_DEFAULTS_SOURCE);
+    if (response.ok) {
+      popupDefaultsCache = await response.json();
+    }
+  } catch (error) {
+    console.warn('Failed to load default settings for popup', error);
+  }
+  popupDefaultsCache = popupDefaultsCache || POPUP_FALLBACK_DEFAULTS;
+  return popupDefaultsCache;
+}
+
+async function snapshotPopupDefaults() {
+  const defaults = await loadPopupDefaults();
+  return JSON.parse(JSON.stringify(defaults));
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   const extractBtn = document.getElementById('extractBtn');
   const pasteBtn = document.getElementById('pasteBtn');
@@ -102,263 +147,225 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // 2. PASTE / INJECT IN WORDPRESS
+    // 2. PASTE / INJECT IN WORDPRESS
   pasteBtn.addEventListener('click', async () => {
     statusDiv.textContent = 'Filling WordPress...';
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       const res = await chrome.storage.local.get('storedArticle');
-      
       if (!res.storedArticle) {
         throw new Error('No article found in local storage.');
       }
-      
+
       const article = res.storedArticle;
-      
-      // Auto-calculate category if not set
-      let chosenCategory = categoryInput.value;
-      
-      // Fetch categories from WP and calculate if needed
       const [{result: wpData}] = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
         world: 'MAIN',
         func: function() {
           if (!window.wp || !window.wp.data) return null;
           return {
-            categories: window.wp.data.select('core').getEntityRecords('taxonomy', 'category', { per_page: -1 }),
-            domain: window.location.hostname
+            categories: window.wp.data.select('core').getEntityRecords('taxonomy', 'category', { per_page: -1 })
           };
         }
       });
 
+      const defaults = await snapshotPopupDefaults();
+      const settings = await new Promise(resolve => chrome.storage.sync.get(defaults, resolve));
+
+      let chosenCategory = categoryInput.value;
       if (!chosenCategory && wpData && wpData.categories) {
-        chosenCategory = await calculateCategory(article, wpData.categories, wpData.domain);
-        categoryInput.value = chosenCategory;
+        chosenCategory = await calculateCategory(article, wpData.categories, settings.categoryDictionary || [], settings.mapping || []);
+        if (chosenCategory) {
+          categoryInput.value = chosenCategory;
+        }
       }
 
       article.category = chosenCategory;
 
-      // Get Settings for template and mapping
-    chrome.storage.sync.get({
-        postTemplate: '{{prefilledCategories}}\nAuthor: {{author}}\nPublish Date: {{date}}\nPublished In: {{source}}\n\n(PE article)\n\n{{content}}',
-        autoTags: true,
-        pasteImages: true,
-        dateFormat: 'MMMM D, YYYY',
-        prefilledCategories: 'Economy, Finance, IT'
-      }, async (settings) => {
-        
-        // Format Date before injection
-        if (article.date && settings.dateFormat) {
-            article.date = formatDate(article.date, settings.dateFormat);
+      const mappingEntries = Array.isArray(settings.mapping) ? [...settings.mapping] : [];
+      const dictionaryEntries = Array.isArray(settings.categoryDictionary) ? [...settings.categoryDictionary] : [];
+
+      if (article.sourceCategory && chosenCategory) {
+        const sourceKeyword = article.sourceCategory.trim();
+        const keywordKey = sourceKeyword.toLowerCase();
+        const categoryKey = chosenCategory.trim();
+        if (!mappingEntries.some(m => m.keyword.toLowerCase() === keywordKey && m.category === categoryKey)) {
+          mappingEntries.push({ keyword: sourceKeyword, category: categoryKey });
         }
-        
-        await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          world: 'MAIN',
-          args: [article, settings],
-          func: function(d, s) {
-            if (!window.wp || !window.wp.data || !window.wp.blocks) return;
+        if (!dictionaryEntries.some(d => d.keyword.toLowerCase() === keywordKey && d.category.toLowerCase() === categoryKey.toLowerCase())) {
+          dictionaryEntries.push({ keyword: sourceKeyword, category: categoryKey });
+        }
+      }
 
-            // 1. SET TITLE
-            if (d.title) {
-              window.wp.data.dispatch('core/editor').editPost({ title: d.title });
-            }
+      const settingsWithMapping = {
+        ...settings,
+        mapping: mappingEntries,
+        categoryDictionary: dictionaryEntries
+      };
 
-            // 2. SET CONTENT (Template Based)
-            if (window.wp.blocks.createBlock) {
-                let contentHtml = s.postTemplate || '';
-                contentHtml = contentHtml.replace(/{{title}}/g, d.title || '');
-                contentHtml = contentHtml.replace(/{{author}}/g, d.author || '');
-                contentHtml = contentHtml.replace(/{{date}}/g, d.date || '');
-                contentHtml = contentHtml.replace(/{{source}}/g, d.source || '');
-                contentHtml = contentHtml.replace(/{{prefilledCategories}}/g, s.prefilledCategories || '');
-               
-               // We handle {{content}} separately to preserve block structures
-               var parts = contentHtml.split('{{content}}');
-               var blocks = [];
+      if (article.date && settingsWithMapping.dateFormat) {
+        article.date = formatDate(article.date, settingsWithMapping.dateFormat);
+      }
 
-               // Helper to add raw HTML as blocks
-               var addRawHtml = function(html) {
-                 if (!html.trim()) return;
-                 var raw = window.wp.blocks.rawHandler({ HTML: html });
-                 if (raw && raw.length > 0) {
-                    for(var i=0; i<raw.length; i++) if (raw[i]) blocks.push(raw[i]);
-                 }
-               };
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        world: 'MAIN',
+        args: [article, settingsWithMapping],
+        func: function(d, s) {
+          if (!window.wp || !window.wp.data || !window.wp.blocks) return;
 
-               // 1. Add prefix part
-               // Replace \n with <br> for Gutenberg compatibility in a single paragraph block if needed
-               // or let rawHandler handle it if we wrap it.
-               var prefixHtml = parts[0].trim().replace(/\n/g, '<br>');
-               addRawHtml(prefixHtml);
+          if (d.title) {
+            window.wp.data.dispatch('core/editor').editPost({ title: d.title });
+          }
 
-               // 2. Add main content blocks
-               if (d.chunks && d.chunks.length > 0) {
-                 for (var i = 0; i < d.chunks.length; i++) {
-                   var c = d.chunks[i];
-                   if (!c || !c.content || c.content === 'undefined') continue;
-                    if (c.type === 'paragraph') {
-                       blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: c.content }));
-                    } else if (c.type === 'heading') {
-                       blocks.push(window.wp.blocks.createBlock('core/heading', { content: c.content, level: c.level || 2 }));
-                    } else if (c.type === 'image') {
-                       if (s.pasteImages) {
-                         blocks.push(window.wp.blocks.createBlock('core/image', { url: c.content }));
-                       }
-                    } else if (c.type === 'html') {
-                       let htmlContent = c.content;
-                       if (!s.pasteImages) {
-                         // Simple regex to strip images from HTML blocks if disabled
-                         htmlContent = htmlContent.replace(/<img[^>]*>/gi, '');
-                       }
-                       var rawBlocks = window.wp.blocks.rawHandler({ HTML: htmlContent });
-                       if (rawBlocks && rawBlocks.length > 0) {
-                          for(var j=0; j<rawBlocks.length; j++) if (rawBlocks[j]) blocks.push(rawBlocks[j]);
-                       }
-                    }
-                 }
-               }
+          if (window.wp.blocks.createBlock) {
+            let contentHtml = s.postTemplate || '';
+            contentHtml = contentHtml.replace(/{{title}}/g, d.title || '');
+            contentHtml = contentHtml.replace(/{{author}}/g, d.author || '');
+            contentHtml = contentHtml.replace(/{{date}}/g, d.date || '');
+            contentHtml = contentHtml.replace(/{{source}}/g, d.source || '');
+            contentHtml = contentHtml.replace(/{{prefilledCategories}}/g, s.prefilledCategories || '');
 
-               // 3. Add suffix part
-               if (parts.length > 1) {
-                 var suffixHtml = parts[1].trim().replace(/\n/g, '<br>');
-                 addRawHtml(suffixHtml);
-               }
+            const parts = contentHtml.split('{{content}}');
+            const blocks = [];
 
-               if (blocks.length > 0) {
-                  window.wp.data.dispatch('core/block-editor').resetBlocks(blocks);
-               }
-            }
-
-            // 2.5 SET TAGS (Improved with Name Support)
-            if (s.autoTags && d.sourceTags && d.sourceTags.length > 0) {
-              try {
-                // Fetch existing tags to match names to IDs
-                var existingTags = window.wp.data.select('core').getEntityRecords('taxonomy', 'post_tag', { per_page: 100 });
-                var tagIds = [];
-                var tagsToCreate = [];
-
-                d.sourceTags.forEach(function(tagName) {
-                  var lowerName = tagName.toLowerCase().trim();
-                  var matched = existingTags ? existingTags.find(t => t.name.toLowerCase().trim() === lowerName) : null;
-                  if (matched) {
-                    tagIds.push(matched.id);
-                  } else {
-                    // In a real scenario, we might want to create the tag, 
-                    // but for now, we'll try to just push the name if the API supports it 
-                    // or just log that it needs to be created.
-                    // Gutenberg's editPost often accepts names in some contexts, but IDs are safer.
-                    tagsToCreate.push(tagName);
-                  }
-                });
-
-                if (tagIds.length > 0) {
-                  window.wp.data.dispatch('core/editor').editPost({ tags: tagIds });
+            const addRawHtml = function(html) {
+              if (!html.trim()) return;
+              const raw = window.wp.blocks.rawHandler({ HTML: html });
+              if (raw && raw.length > 0) {
+                for (let i = 0; i < raw.length; i++) {
+                  if (raw[i]) blocks.push(raw[i]);
                 }
-                
-                console.log('Tags matched and injected:', tagIds, 'Remaining names:', tagsToCreate);
-              } catch (e) {
-                console.warn('Tag injection failed:', e);
+              }
+            };
+
+            addRawHtml(parts[0].trim().replace(/\n/g, '<br>'));
+
+            if (d.chunks && d.chunks.length > 0) {
+              for (let i = 0; i < d.chunks.length; i++) {
+                const c = d.chunks[i];
+                if (!c || !c.content || c.content === 'undefined') continue;
+                if (c.type === 'paragraph') {
+                  blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: c.content }));
+                } else if (c.type === 'heading') {
+                  blocks.push(window.wp.blocks.createBlock('core/heading', { content: c.content, level: c.level || 2 }));
+                } else if (c.type === 'image') {
+                  if (s.pasteImages) {
+                    blocks.push(window.wp.blocks.createBlock('core/image', { url: c.content }));
+                  }
+                } else if (c.type === 'html') {
+                  let htmlContent = c.content;
+                  if (!s.pasteImages) {
+                    htmlContent = htmlContent.replace(/<img[^>]*>/gi, '');
+                  }
+                  const rawBlocks = window.wp.blocks.rawHandler({ HTML: htmlContent });
+                  if (rawBlocks && rawBlocks.length > 0) {
+                    for (let j = 0; j < rawBlocks.length; j++) {
+                      if (rawBlocks[j]) blocks.push(rawBlocks[j]);
+                    }
+                  }
+                }
               }
             }
 
-          // 3. SET CATEGORY (Robust wp.data + Recursive Parents + DOM Fallback)
+            if (parts.length > 1) {
+              addRawHtml(parts[1].trim().replace(/\n/g, '<br>'));
+            }
+
+            if (blocks.length > 0) {
+              window.wp.data.dispatch('core/block-editor').resetBlocks(blocks);
+            }
+          }
+
+          if (s.autoTags && d.sourceTags && d.sourceTags.length > 0) {
+            try {
+              const existingTags = window.wp.data.select('core').getEntityRecords('taxonomy', 'post_tag', { per_page: 100 });
+              const tagIds = [];
+              const tagsToCreate = [];
+
+              d.sourceTags.forEach(function(tagName) {
+                const lowerName = tagName.toLowerCase().trim();
+                const matched = existingTags ? existingTags.find(t => t.name.toLowerCase().trim() === lowerName) : null;
+                if (matched) {
+                  tagIds.push(matched.id);
+                } else {
+                  tagsToCreate.push(tagName);
+                }
+              });
+
+              if (tagIds.length > 0) {
+                window.wp.data.dispatch('core/editor').editPost({ tags: tagIds });
+              }
+            } catch (e) {
+              console.warn('Tag injection failed:', e);
+            }
+          }
+
           if (d.category) {
-            var trySetCategory = function() {
-              var targetName = d.category.toLowerCase().trim();
-              var idsToSelect = [];
-              var namesToSelect = [targetName];
-              
-              // 1. Core Data API (Preferred way to persist state)
+            const trySetCategory = function() {
+              const targetName = d.category.toLowerCase().trim();
+              const idsToSelect = [];
+              const namesToSelect = [targetName];
               try {
-                var categories = window.wp.data.select('core').getEntityRecords('taxonomy', 'category', { per_page: -1 });
+                const categories = window.wp.data.select('core').getEntityRecords('taxonomy', 'category', { per_page: -1 });
                 if (!categories) {
-                    // Try again if data isn't ready
-                    setTimeout(trySetCategory, 1000);
-                    return;
+                  setTimeout(trySetCategory, 1000);
+                  return;
                 }
                 if (categories.length > 0) {
-                  var matched = categories.find(function(c) {
-                    return c.name.toLowerCase().trim() === targetName;
-                  });
+                  const matched = categories.find(c => c.name.toLowerCase().trim() === targetName);
                   if (matched) {
                     if (idsToSelect.indexOf(matched.id) === -1) idsToSelect.push(matched.id);
-                    var currentParentId = matched.parent;
-                    
-                    // Traverse upwards to collect all ancestor IDs and names
+                    let currentParentId = matched.parent;
                     while (currentParentId && currentParentId !== 0) {
-                        var pCat = categories.find(function(c) { return c.id === currentParentId; });
-                        if (pCat) {
-                            if (idsToSelect.indexOf(pCat.id) === -1) idsToSelect.push(pCat.id);
-                            var pName = pCat.name.toLowerCase().trim();
-                            if (namesToSelect.indexOf(pName) === -1) namesToSelect.push(pName);
-                            currentParentId = pCat.parent;
-                        } else {
-                            break;
-                        }
+                      const pCat = categories.find(c => c.id === currentParentId);
+                      if (pCat) {
+                        if (idsToSelect.indexOf(pCat.id) === -1) idsToSelect.push(pCat.id);
+                        const pName = pCat.name.toLowerCase().trim();
+                        if (namesToSelect.indexOf(pName) === -1) namesToSelect.push(pName);
+                        currentParentId = pCat.parent;
+                      } else {
+                        break;
+                      }
                     }
-                    
                     window.wp.data.dispatch('core/editor').editPost({ categories: idsToSelect });
-                    console.log('Categories set via wp.data:', idsToSelect, namesToSelect);
                   }
                 }
-              } catch (e) { console.error('wp.data error:', e); }
+              } catch (e) {
+                console.error('wp.data error:', e);
+              }
 
-              // 2. DOM Sync + Fallback (Ensure ALL names in hierarchy are checked)
-              var panels = document.querySelectorAll('.components-panel__body-toggle');
-              for (var i = 0; i < panels.length; i++) {
-                var txt = panels[i].innerText.toLowerCase();
+              const panels = document.querySelectorAll('.components-panel__body-toggle');
+              for (let i = 0; i < panels.length; i++) {
+                const txt = panels[i].innerText.toLowerCase();
                 if ((txt.indexOf('categor') !== -1 || txt.indexOf('taxonomy') !== -1) && panels[i].getAttribute('aria-expanded') === 'false') {
                   panels[i].click();
                 }
               }
 
               setTimeout(function() {
-                var labels = document.querySelectorAll('.components-checkbox-control__label');
-                for (var j = 0; j < labels.length; j++) {
-                  var labelText = labels[j].innerText.toLowerCase().trim();
-                  // Remove common hierarchical prefixes like dashes and whitespace
-                  var cleanLabelText = labelText.replace(/^[—–\-\s]+/, '').trim();
-                  
+                const labels = document.querySelectorAll('.components-checkbox-control__label');
+                for (let j = 0; j < labels.length; j++) {
+                  const labelText = labels[j].innerText.toLowerCase().trim();
+                  const cleanLabelText = labelText.replace(/^[—–\-\s]+/, '').trim();
                   if (namesToSelect.indexOf(cleanLabelText) !== -1 || namesToSelect.indexOf(labelText) !== -1) {
-                    var forId = labels[j].getAttribute('for');
+                    const forId = labels[j].getAttribute('for');
                     if (forId) {
-                      var cb = document.getElementById(forId);
+                      const cb = document.getElementById(forId);
                       if (cb && !cb.checked) {
                         labels[j].click();
                       }
                     }
                   }
                 }
-               }, 500);
+              }, 500);
             };
             setTimeout(trySetCategory, 1000);
           }
         }
       });
-    });
 
-      // 4. AUTO-LEARN MAPPING
-      if (article.sourceCategory && article.category) {
-        chrome.storage.sync.get({ mapping: [] }, (settings) => {
-          const mapping = settings.mapping;
-          const sourceCatLower = article.sourceCategory.toLowerCase().trim();
-          const targetCat = article.category;
-          
-          // Check if this source category is already mapped to the target
-          const exists = mapping.some(m => m.keyword.toLowerCase().trim() === sourceCatLower && m.category === targetCat);
-          
-          if (!exists) {
-            // Check if it's mapped to something else, if so, we might want to update it or leave it. 
-            // For now, let's just add new unique mappings.
-            mapping.push({ keyword: article.sourceCategory.trim(), category: targetCat });
-            chrome.storage.sync.set({ mapping: mapping }, () => {
-              console.log('Auto-Learned new mapping:', article.sourceCategory, '->', targetCat);
-            });
-          }
-        });
-      }
-
+      await new Promise(resolve => chrome.storage.sync.set(settingsWithMapping, resolve));
       statusDiv.style.color = 'green';
       statusDiv.innerHTML = 'Filled Post Successfully &checkmark;';
     } catch(e) {
@@ -366,7 +373,6 @@ document.addEventListener('DOMContentLoaded', () => {
       statusDiv.textContent = 'Error: ' + e.message;
     }
   });
-
   function calculateCategory(article, wpCategories, targetDomain) {
     if (!wpCategories || wpCategories.length === 0) return "";
 
@@ -487,8 +493,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const escapeRegex = token => token.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
     const orderedTokens = Object.keys(tokens).sort((a, b) => b.length - a.length);
     const tokenRegex = new RegExp(orderedTokens.map(escapeRegex).join('|'), 'g');
+    const isAlpha = char => !!char && /[A-Za-z]/.test(char);
 
-    return safeFormat.replace(tokenRegex, match => tokens[match] ?? match);
+    return safeFormat.replace(tokenRegex, (match, offset, str) => {
+      const before = offset > 0 ? str[offset - 1] : '';
+      const after = offset + match.length < str.length ? str[offset + match.length] : '';
+      if (isAlpha(before) || isAlpha(after)) {
+        return match;
+      }
+      return tokens[match] ?? match;
+    });
   }
 
 });
