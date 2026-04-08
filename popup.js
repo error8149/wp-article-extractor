@@ -50,6 +50,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const extractSection = document.getElementById('extractSection');
   const wpSection = document.getElementById('wpSection');
   const categoryInput = document.getElementById('categoryInput');
+  const categoryDatalist = document.getElementById('categories');
   const settingsBtn = document.getElementById('settingsBtn');
 
   // Open Options Page
@@ -68,6 +69,34 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isWP) {
       extractSection.style.display = 'none';
       wpSection.style.display = 'block';
+      // Try to populate category list directly from WP editor (more reliable than hardcoded list)
+      chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        world: 'MAIN',
+        func: function() {
+          try {
+            if (!window.wp || !window.wp.data) return null;
+            const cats = window.wp.data.select('core').getEntityRecords('taxonomy', 'category', { per_page: -1 });
+            if (!cats) return null;
+            return cats.map(c => ({ id: c.id, name: c.name, slug: c.slug, parent: c.parent }));
+          } catch (e) {
+            return null;
+          }
+        }
+      }).then((results) => {
+        const cats = results?.[0]?.result;
+        if (!Array.isArray(cats) || !categoryDatalist) return;
+        categoryDatalist.innerHTML = '';
+        cats
+          .filter(c => c && c.name)
+          .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+          .forEach(c => {
+            const opt = document.createElement('option');
+            opt.value = c.name;
+            categoryDatalist.appendChild(opt);
+          });
+      }).catch(() => {});
+
       chrome.storage.local.get('storedArticle', (res) => {
         if (!res.storedArticle) {
           pasteBtn.disabled = true;
@@ -172,15 +201,30 @@ document.addEventListener('DOMContentLoaded', () => {
       const defaults = await snapshotPopupDefaults();
       const settings = await new Promise(resolve => chrome.storage.sync.get(defaults, resolve));
 
-      let chosenCategory = categoryInput.value;
-      if (!chosenCategory && wpData && wpData.categories) {
-        chosenCategory = await calculateCategory(article, wpData.categories, settings.categoryDictionary || [], settings.mapping || []);
-        if (chosenCategory) {
-          categoryInput.value = chosenCategory;
-        }
+      let chosenCategory = (categoryInput.value || '').trim();
+      const wpCategories = wpData?.categories || [];
+
+      if (!chosenCategory && Array.isArray(wpCategories) && wpCategories.length) {
+        chosenCategory = await calculateCategory(article, wpCategories, settings.mapping || [], settings.categoryDictionary || []);
+        if (chosenCategory) categoryInput.value = chosenCategory;
       }
 
-      article.category = chosenCategory;
+      // Normalize to a real WP category (prefer exact-name match; fallback to slug match)
+      let matchedCat = null;
+      if (chosenCategory && Array.isArray(wpCategories)) {
+        const target = chosenCategory.toLowerCase().trim();
+        matchedCat =
+          wpCategories.find(c => (c?.name || '').toLowerCase().trim() === target) ||
+          wpCategories.find(c => (c?.slug || '').toLowerCase().trim() === target) ||
+          null;
+      }
+
+      article.category = matchedCat?.name || chosenCategory || '';
+      article.categoryId = matchedCat?.id || null;
+      if (chosenCategory && !article.categoryId && Array.isArray(wpCategories) && wpCategories.length) {
+        statusDiv.style.color = '#d63638';
+        statusDiv.textContent = `Category not found in WordPress: "${chosenCategory}". Type exact name or pick from list.`;
+      }
 
       const mappingEntries = Array.isArray(settings.mapping) ? [...settings.mapping] : [];
       const dictionaryEntries = Array.isArray(settings.categoryDictionary) ? [...settings.categoryDictionary] : [];
@@ -301,11 +345,12 @@ document.addEventListener('DOMContentLoaded', () => {
             }
           }
 
-          if (d.category) {
+          if (d.category || d.categoryId) {
             const trySetCategory = function() {
-              const targetName = d.category.toLowerCase().trim();
               const idsToSelect = [];
-              const namesToSelect = [targetName];
+              const namesToSelect = [];
+              const targetName = (d.category || '').toLowerCase().trim();
+              if (targetName) namesToSelect.push(targetName);
               try {
                 const categories = window.wp.data.select('core').getEntityRecords('taxonomy', 'category', { per_page: -1 });
                 if (!categories) {
@@ -313,7 +358,13 @@ document.addEventListener('DOMContentLoaded', () => {
                   return;
                 }
                 if (categories.length > 0) {
-                  const matched = categories.find(c => c.name.toLowerCase().trim() === targetName);
+                  let matched = null;
+                  if (d.categoryId) {
+                    matched = categories.find(c => c && c.id === d.categoryId) || null;
+                  }
+                  if (!matched && targetName) {
+                    matched = categories.find(c => c && (c.name || '').toLowerCase().trim() === targetName) || null;
+                  }
                   if (matched) {
                     if (idsToSelect.indexOf(matched.id) === -1) idsToSelect.push(matched.id);
                     let currentParentId = matched.parent;
@@ -373,11 +424,10 @@ document.addEventListener('DOMContentLoaded', () => {
       statusDiv.textContent = 'Error: ' + e.message;
     }
   });
-  function calculateCategory(article, wpCategories, targetDomain) {
+  function calculateCategory(article, wpCategories, mapping = [], dictionary = []) {
     if (!wpCategories || wpCategories.length === 0) return "";
 
     return new Promise((resolve) => {
-      chrome.storage.sync.get({ mapping: [] }, (settings) => {
         const title = (article.title || "").toLowerCase();
         const content = (article.content || "").toLowerCase();
         const sourceCat = (article.sourceCategory || "").toLowerCase();
@@ -388,7 +438,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const catName = cat.name.toLowerCase().trim();
 
           // 1. User-Defined Mapping (FROM SETTINGS) - HIGHEST PRIORITY
-          settings.mapping.forEach(m => {
+          (Array.isArray(mapping) ? mapping : []).forEach(m => {
             if (m.category.toLowerCase().trim() === catName) {
               const kw = m.keyword.toLowerCase().trim();
               const kwRegex = new RegExp("\\b" + kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + "\\b", "gi");
@@ -397,6 +447,17 @@ document.addEventListener('DOMContentLoaded', () => {
               if (sourceTags.some(t => kwRegex.test(t))) score += 40;
               if (kwRegex.test(content)) score += 10;
             }
+          });
+
+          // 1b. Dictionary-based hints (sourceCategory -> preferred category)
+          (Array.isArray(dictionary) ? dictionary : []).forEach(d => {
+            const kw = (d.keyword || '').toLowerCase().trim();
+            const mappedCat = (d.category || '').toLowerCase().trim();
+            if (!kw || !mappedCat) return;
+            if (mappedCat !== catName) return;
+            if (sourceCat === kw) score += 80;
+            if (title.includes(kw)) score += 25;
+            if (sourceTags.includes(kw)) score += 20;
           });
 
           // 2. Direct Match (Source Category -> WP Category)
@@ -424,7 +485,6 @@ document.addEventListener('DOMContentLoaded', () => {
           const fallback = wpCategories.find(c => c.name.toLowerCase() === 'uncategorized');
           resolve(fallback ? fallback.name : "");
         }
-      });
     });
   }
 

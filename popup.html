@@ -104,23 +104,8 @@
     
     <label for="categoryInput">Category:</label>
     <input type="text" id="categoryInput" list="categories" placeholder="Select or type..." />
-    <datalist id="categories">
-      <option value="Economy"></option>
-      <option value="Finance & business"></option>
-      <option value="Commerce & Trade"></option>
-      <option value="Energy"></option>
-      <option value="Agriculture"></option>
-      <option value="Industry & Production"></option>
-      <option value="IT"></option>
-      <option value="Mines & Minerals"></option>
-      <option value="SIFC"></option>
-      <option value="Articles"></option>
-      <option value="Stories"></option>
-      <option value="Blogs"></option>
-      <option value="Tweets"></option>
-      <option value="Videos"></option>
-      <option value="Uncategorized"></option>
-    </datalist>
+    <!-- Populated dynamically from WordPress (fallback options may still appear if WP not available) -->
+    <datalist id="categories"></datalist>
 
     <button id="pasteBtn" class="btn">Auto Fill WordPress</button>
   </div>

@@ -265,8 +265,9 @@ async function getExtractorDefaults() {
       return false;
     }
     
-    // Final robust Dateline/Prefix removal regex (Handles "CITY/CITY, (Country):", "Day, Month Day, Year:", etc.)
-    const prefixRegex = /^(([A-Z][a-z]+,\s*)?([A-Z\s\/,]{2,})?\s*([A-Z][a-z]+\s+\d{1,2}(,\s+\d{4})?)?\s*(\([^)]+\))?\s*[:\-\u2013\u2014]\s*)/i;
+    // Dateline/Prefix removal regex (e.g. "KARACHI:", "KARACHI -", "Monday, KARACHI —", "KARACHI (Reuters):")
+    // Important: keep this STRICT (no /i) to avoid stripping normal sentences like "Some intro - details..."
+    const prefixRegex = /^(([A-Z][a-z]+,\s*)?([A-Z][A-Z\s\/,]{1,})?\s*([A-Z][a-z]+\s+\d{1,2}(,\s+\d{4})?)?\s*(\([^)]+\))?\s*[:\-\u2013\u2014]\s*)/;
     let prefixRemoved = false;
 
     let contentEndReached = false;
@@ -295,23 +296,14 @@ async function getExtractorDefaults() {
              return;
            }
 
-           // Initial prefix cleanup (handling tags like <strong>March...</strong>)
+           // Initial prefix cleanup (datelines like "KARACHI - ...")
            if (!prefixRemoved) {
              const plainText = cleaned.replace(/<[^>]*>/g, '').trim();
              const match = plainText.match(prefixRegex);
              if (match) {
-               const sepRegex = /[:\-\u2013\u2014]/;
-               const sepMatch = cleaned.match(sepRegex);
-               if (sepMatch) {
-                 const sepIdx = cleaned.indexOf(sepMatch[0]);
-                 if (sepIdx < 120) {
-                   cleaned = cleaned.substring(sepIdx + 1).trim();
-                   prefixRemoved = true;
-                 }
-               } else {
-                 cleaned = plainText.replace(match[0], '').trim();
-                 prefixRemoved = true;
-               }
+               // Only remove if the match is at the very start and looks like a dateline prefix (kept strict by regex)
+               cleaned = cleaned.replace(prefixRegex, '').trim();
+               prefixRemoved = true;
              }
            }
            // Filter out ads and copyright junk
