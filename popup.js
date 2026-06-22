@@ -1,277 +1,168 @@
+// popup.js — site selector, one-click extract+post, and local-only site settings.
+// No passwords are ever stored or sent. Posting happens through your own
+// logged-in WordPress session inside the editor tab.
+
+// Default labels (URLs left blank — you paste your own New Post links in Settings).
+const DEFAULT_SITES = [
+  { label: "PEconomist", url: "" },
+  { label: "Political Prism", url: "" }
+];
+
+const els = {};
 document.addEventListener('DOMContentLoaded', () => {
-  const extractBtn = document.getElementById('extractBtn');
-  const pasteBtn = document.getElementById('pasteBtn');
-  const statusDiv = document.getElementById('status');
-  const extractSection = document.getElementById('extractSection');
-  const wpSection = document.getElementById('wpSection');
-  const categoryInput = document.getElementById('categoryInput');
+  els.mainSection     = document.getElementById('mainSection');
+  els.settingsSection = document.getElementById('settingsSection');
+  els.siteSelect      = document.getElementById('siteSelect');
+  els.postBtn         = document.getElementById('postBtn');
+  els.settingsToggle  = document.getElementById('settingsToggle');
+  els.settingsBack    = document.getElementById('settingsBack');
+  els.siteRows        = document.getElementById('siteRows');
+  els.addSiteBtn      = document.getElementById('addSiteBtn');
+  els.saveSettingsBtn = document.getElementById('saveSettingsBtn');
+  els.status          = document.getElementById('status');
 
-  // Detect mode
-  chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
-    if (!tab) return;
-    const isWP = tab.url && (tab.url.includes('wp-admin/post-new.php') || tab.url.includes('wp-admin/post.php'));
-    if (isWP) {
-      extractSection.style.display = 'none';
-      wpSection.style.display = 'block';
-      chrome.storage.local.get('storedArticle', (res) => {
-        if (!res.storedArticle) {
-          pasteBtn.disabled = true;
-          statusDiv.textContent = 'No article stored. Extract something first.';
-        } else {
-          if (res.storedArticle.category) {
-            categoryInput.value = res.storedArticle.category;
-          }
-        }
-      });
-    } else {
-      extractSection.style.display = 'block';
-      wpSection.style.display = 'none';
+  loadSites().then(sites => {
+    populateSelect(sites);
+    // If nothing is configured yet, nudge the user to settings.
+    const anyConfigured = sites.some(s => s.url && s.url.trim());
+    if (!anyConfigured) {
+      showSettings(sites);
+      setStatus('Add your sites’ "New Post" links to get started.', '#50575e');
     }
   });
 
-  // 1. EXTRACT
-  extractBtn.addEventListener('click', async () => {
-    statusDiv.textContent = 'Extracting...';
-    try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['Readability.js'] });
-      const results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
-      const data = results?.[0]?.result;
-
-      if (!data || data.error) {
-        throw new Error(data?.error || 'Extraction failed.');
-      }
-
-      await chrome.storage.local.set({ storedArticle: data });
-      
-      // Auto Download Cover Image as JPG
-      if (data.coverImage) {
-        downloadImageAsJpg(data.coverImage, (data.title || "article") + "-cover.jpg");
-      }
-      
-      // Also copy text to clipboard as convenience
-      let textLines = [];
-      if (data.author && data.author !== 'undefined') {
-        // For clipboard, we use text content if it's HTML
-        const temp = document.createElement('div');
-        temp.innerHTML = data.author;
-        textLines.push(temp.innerText);
-      }
-      if (data.date && data.date !== 'undefined') textLines.push("Published Date: " + data.date);
-      if (data.source && data.source !== 'undefined') textLines.push("Published In: " + data.source);
-      if (textLines.length) textLines.push("");
-      
-      if (data.chunks) {
-        data.chunks.forEach(c => {
-           if (!c || !c.content || c.content === 'undefined') return;
-           if (c.type === 'paragraph' || c.type === 'heading') {
-             textLines.push(c.content);
-             textLines.push("");
-           } else if (c.type === 'html') {
-             // For clipboard, just strip tags to show content
-             const temp = document.createElement('div');
-             temp.innerHTML = c.content;
-             textLines.push(temp.innerText);
-             textLines.push("");
-           }
-        });
-      }
-      navigator.clipboard.writeText(textLines.join("\n"));
-
-      statusDiv.style.color = 'green';
-      statusDiv.innerHTML = 'Saved to Storage & Copied to Clipboard &checkmark;';
-    } catch (e) {
-      statusDiv.style.color = '#dc3232';
-      statusDiv.textContent = 'Error: ' + e.message;
-    }
-  });
-
-  // 2. PASTE / INJECT IN WORDPRESS
-  pasteBtn.addEventListener('click', async () => {
-    statusDiv.textContent = 'Filling WordPress...';
-    try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      const res = await chrome.storage.local.get('storedArticle');
-      
-      if (!res.storedArticle) {
-        throw new Error('No article found in local storage.');
-      }
-      
-      const article = res.storedArticle;
-      article.category = categoryInput.value;
-
-      await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        world: 'MAIN',
-        args: [article],
-        func: function(d) {
-          if (!window.wp || !window.wp.data || !window.wp.blocks) return;
-
-          // 1. SET TITLE
-          if (d.title) {
-            window.wp.data.dispatch('core/editor').editPost({ title: d.title });
-          }
-
-          // 2. SET CONTENT
-          if (window.wp.blocks.createBlock) {
-             var blocks = [];
-             
-             // Metadata Header
-             if (d.author && d.author !== 'undefined' && d.author.trim() !== '') {
-               blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: d.author }));
-             }
-             if (d.date && d.date !== 'undefined' && d.date.trim() !== '') {
-               blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: '<strong>Published Date:</strong> ' + d.date }));
-             }
-             if (d.source && d.source !== 'undefined' && d.source.trim() !== '') {
-               blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: '<strong>Published On:</strong> ' + d.source }));
-             }
-             
-             // Add a spacer block
-             if (blocks.length > 0) {
-               blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: '' }));
-             }
-
-             if (d.chunks && d.chunks.length > 0) {
-               for (var i = 0; i < d.chunks.length; i++) {
-                 var c = d.chunks[i];
-                 if (!c || !c.content || c.content === 'undefined') continue;
-
-                 if (c.type === 'paragraph') {
-                    blocks.push(window.wp.blocks.createBlock('core/paragraph', { content: c.content }));
-                 } else if (c.type === 'heading') {
-                    blocks.push(window.wp.blocks.createBlock('core/heading', { content: c.content, level: c.level || 2 }));
-                 } else if (c.type === 'html') {
-                    // This handles tables, lists, etc. by letting Gutenberg parse them into native blocks
-                    var rawBlocks = window.wp.blocks.rawHandler({ HTML: c.content });
-                    if (rawBlocks && rawBlocks.length > 0) {
-                       for(var j=0; j<rawBlocks.length; j++) {
-                          if (rawBlocks[j]) blocks.push(rawBlocks[j]);
-                       }
-                    }
-                 }
-               }
-             }
-
-             if (blocks.length > 0) {
-                // Final filtering to ensure no invalid blocks
-                var finalBlocks = blocks.filter(function(b) { return b && typeof b === 'object'; });
-                if (finalBlocks.length > 0) {
-                   window.wp.data.dispatch('core/block-editor').resetBlocks(finalBlocks);
-                }
-             }
-          }
-
-          // 3. SET CATEGORY (Robust wp.data + Recursive Parents + DOM Fallback)
-          if (d.category) {
-            var trySetCategory = function() {
-              var targetName = d.category.toLowerCase().trim();
-              var idsToSelect = [];
-              var namesToSelect = [targetName];
-              
-              // 1. Core Data API (Preferred way to persist state)
-              try {
-                var categories = window.wp.data.select('core').getEntityRecords('taxonomy', 'category', { per_page: -1 });
-                if (!categories) {
-                    // Try again if data isn't ready
-                    setTimeout(trySetCategory, 1000);
-                    return;
-                }
-                if (categories.length > 0) {
-                  var matched = categories.find(function(c) {
-                    return c.name.toLowerCase().trim() === targetName;
-                  });
-                  if (matched) {
-                    if (idsToSelect.indexOf(matched.id) === -1) idsToSelect.push(matched.id);
-                    var currentParentId = matched.parent;
-                    
-                    // Traverse upwards to collect all ancestor IDs and names
-                    while (currentParentId && currentParentId !== 0) {
-                        var pCat = categories.find(function(c) { return c.id === currentParentId; });
-                        if (pCat) {
-                            if (idsToSelect.indexOf(pCat.id) === -1) idsToSelect.push(pCat.id);
-                            var pName = pCat.name.toLowerCase().trim();
-                            if (namesToSelect.indexOf(pName) === -1) namesToSelect.push(pName);
-                            currentParentId = pCat.parent;
-                        } else {
-                            break;
-                        }
-                    }
-                    
-                    window.wp.data.dispatch('core/editor').editPost({ categories: idsToSelect });
-                    console.log('Categories set via wp.data:', idsToSelect, namesToSelect);
-                  }
-                }
-              } catch (e) { console.error('wp.data error:', e); }
-
-              // 2. DOM Sync + Fallback (Ensure ALL names in hierarchy are checked)
-              var panels = document.querySelectorAll('.components-panel__body-toggle');
-              for (var i = 0; i < panels.length; i++) {
-                var txt = panels[i].innerText.toLowerCase();
-                if ((txt.indexOf('categor') !== -1 || txt.indexOf('taxonomy') !== -1) && panels[i].getAttribute('aria-expanded') === 'false') {
-                  panels[i].click();
-                }
-              }
-
-              setTimeout(function() {
-                var labels = document.querySelectorAll('.components-checkbox-control__label');
-                for (var j = 0; j < labels.length; j++) {
-                  var labelText = labels[j].innerText.toLowerCase().trim();
-                  // Remove common hierarchical prefixes like dashes and whitespace
-                  var cleanLabelText = labelText.replace(/^[—–\-\s]+/, '').trim();
-                  
-                  if (namesToSelect.indexOf(cleanLabelText) !== -1 || namesToSelect.indexOf(labelText) !== -1) {
-                    var forId = labels[j].getAttribute('for');
-                    if (forId) {
-                      var cb = document.getElementById(forId);
-                      if (cb && !cb.checked) {
-                        labels[j].click();
-                      }
-                    }
-                  }
-                }
-              }, 500);
-            };
-            setTimeout(trySetCategory, 1000);
-          }
-        }
-      });
-
-      statusDiv.style.color = 'green';
-      statusDiv.innerHTML = 'Filled Post Successfully &checkmark;';
-    } catch(e) {
-      statusDiv.style.color = '#dc3232';
-      statusDiv.textContent = 'Error: ' + e.message;
-    }
-  });
-
-  async function downloadImageAsJpg(url, filename) {
-    try {
-      const response = await fetch(url);
-      const blob = await response.blob();
-      const img = new Image();
-      img.src = URL.createObjectURL(blob);
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width;
-        canvas.height = img.height;
-        const ctx = canvas.width && canvas.getContext('2d');
-        if (!ctx) return;
-        ctx.fillStyle = 'white'; // White background for transparent PNGs
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0);
-        
-        const jpgUrl = canvas.toDataURL('image/jpeg', 0.9);
-        chrome.downloads.download({
-          url: jpgUrl,
-          filename: filename.replace(/[/\\?%*:|"<>]/g, '-'), // Santize filename
-          saveAs: false
-        });
-        URL.revokeObjectURL(img.src);
-      };
-    } catch (e) {
-      console.error('Image download failed:', e);
-    }
-  }
-
+  els.postBtn.addEventListener('click', onPost);
+  els.settingsToggle.addEventListener('click', () => loadSites().then(showSettings));
+  els.settingsBack.addEventListener('click', () => { hide(els.settingsSection); show(els.mainSection); setStatus(''); });
+  els.addSiteBtn.addEventListener('click', () => addSiteRow({ label: '', url: '' }));
+  els.saveSettingsBtn.addEventListener('click', onSaveSettings);
 });
+
+/* ---------- storage helpers ---------- */
+function loadSites() {
+  return new Promise(resolve => {
+    chrome.storage.local.get('sites', res => {
+      let sites = res.sites;
+      if (!Array.isArray(sites) || sites.length === 0) sites = DEFAULT_SITES.slice();
+      resolve(sites);
+    });
+  });
+}
+function saveSites(sites) {
+  return new Promise(resolve => chrome.storage.local.set({ sites }, resolve));
+}
+
+/* ---------- main UI ---------- */
+function populateSelect(sites) {
+  els.siteSelect.innerHTML = '';
+  sites.forEach((s, i) => {
+    const opt = document.createElement('option');
+    opt.value = String(i);
+    opt.textContent = s.label + (s.url ? '' : '  (not set up)');
+    opt.disabled = !s.url;
+    els.siteSelect.appendChild(opt);
+  });
+  // Select the first configured site by default.
+  const firstReady = sites.findIndex(s => s.url && s.url.trim());
+  if (firstReady !== -1) els.siteSelect.value = String(firstReady);
+}
+
+async function onPost() {
+  setStatus('Extracting article…', '#50575e');
+  els.postBtn.disabled = true;
+  try {
+    const sites = await loadSites();
+    const idx = parseInt(els.siteSelect.value, 10);
+    const site = sites[idx];
+    if (!site || !site.url || !site.url.trim()) {
+      throw new Error('That site has no "New Post" link saved. Open Settings to add it.');
+    }
+
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab || !tab.id) throw new Error('No active tab.');
+
+    // Run the (unchanged) extraction scripts on the current article page.
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['Readability.js'] });
+    const results = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+    const data = results && results[0] && results[0].result;
+
+    if (!data || data.error) throw new Error((data && data.error) || 'Extraction failed.');
+    if (!data.chunks || data.chunks.length === 0) throw new Error('No article text found on this page.');
+
+    setStatus('Opening ' + site.label + ' editor…', '#50575e');
+
+    // Hand off to the background worker: it opens the editor tab and injects
+    // everything under your logged-in session.
+    const resp = await chrome.runtime.sendMessage({
+      type: 'POST_ARTICLE',
+      article: data,
+      editorUrl: site.url.trim(),
+      siteLabel: site.label
+    });
+
+    if (resp && resp.ok) {
+      setStatus('Draft is being created in a new tab — review & publish there.', 'green');
+      setTimeout(() => window.close(), 1200);
+    } else {
+      throw new Error((resp && resp.error) || 'Could not start the post.');
+    }
+  } catch (e) {
+    setStatus('Error: ' + e.message, '#dc3232');
+  } finally {
+    els.postBtn.disabled = false;
+  }
+}
+
+/* ---------- settings UI ---------- */
+function showSettings(sites) {
+  els.siteRows.innerHTML = '';
+  (sites && sites.length ? sites : DEFAULT_SITES).forEach(addSiteRow);
+  hide(els.mainSection);
+  show(els.settingsSection);
+}
+
+function addSiteRow(site) {
+  const row = document.createElement('div');
+  row.className = 'site-row';
+  row.innerHTML =
+    '<label>Site name</label>' +
+    '<input type="text" class="site-label" placeholder="e.g. PEconomist">' +
+    '<label>New Post link</label>' +
+    '<input type="text" class="site-url" placeholder="https://yoursite/your-admin/post-new.php">' +
+    '<p class="small">Stored only on this computer.</p>' +
+    '<button class="link-btn remove-site">Remove this site</button>';
+  row.querySelector('.site-label').value = site.label || '';
+  row.querySelector('.site-url').value = site.url || '';
+  row.querySelector('.remove-site').addEventListener('click', () => row.remove());
+  els.siteRows.appendChild(row);
+}
+
+async function onSaveSettings() {
+  const rows = Array.from(els.siteRows.querySelectorAll('.site-row'));
+  const sites = [];
+  for (const r of rows) {
+    const label = r.querySelector('.site-label').value.trim();
+    let url = r.querySelector('.site-url').value.trim();
+    if (!label && !url) continue;
+    if (url && !/^https?:\/\//i.test(url)) {
+      setStatus('Each link must start with https:// — check "' + (label || 'a site') + '".', '#dc3232');
+      return;
+    }
+    sites.push({ label: label || 'Untitled site', url });
+  }
+  if (sites.length === 0) { setStatus('Add at least one site.', '#dc3232'); return; }
+
+  await saveSites(sites);
+  populateSelect(sites);
+  hide(els.settingsSection);
+  show(els.mainSection);
+  setStatus('Settings saved ✓', 'green');
+}
+
+/* ---------- tiny helpers ---------- */
+function show(el) { el.classList.remove('hidden'); }
+function hide(el) { el.classList.add('hidden'); }
+function setStatus(msg, color) {
+  els.status.textContent = msg || '';
+  els.status.style.color = color || '#50575e';
+}

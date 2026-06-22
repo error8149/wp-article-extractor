@@ -22,7 +22,7 @@
       try {
         const els = documentClone.querySelectorAll(selector);
         els.forEach(el => el.remove());
-      } catch (e) {} 
+      } catch (e) {}
     });
 
     const reader = new Readability(documentClone);
@@ -32,7 +32,7 @@
 
     let category = "General";
     const textToScan = (article.title + " " + article.textContent).substring(0, 2000).toLowerCase();
-    
+
     // --- Category Detection (Prioritized Order) ---
     // 1. Specific Contributors First (Highest Priority)
     if (/aiman khattak/i.test(textToScan)) category = "Aiman Khattak";
@@ -79,7 +79,7 @@
     let extractedDate = '';
     let extractedAuthor = article.byline || '';
     let extractedSource = article.siteName || window.location.hostname;
-    
+
     // Source Name Mapping
     const sourceMapping = {
       'radio.gov.pk': 'Radio Pakistan'
@@ -112,44 +112,63 @@
       const firstImg = temp.querySelector('img');
       if (firstImg) coverImage = firstImg.src;
     }
-    
-    // Check various sources for date
-    const dateSelectors = [
-      'time',
-      'meta[property="article:published_time"]',
-      'meta[name="publish-date"]',
-      '.ListnewsDate',
-      '.entry-date',
-      '.post-date',
-      '.date'
-    ];
-    
-    for (let sel of dateSelectors) {
-      const el = document.querySelector(sel);
-      if (el) {
-        extractedDate = el.getAttribute('datetime') || el.content || el.textContent;
-        if (extractedDate) {
-          if (sel === '.ListnewsDate') extractedDate = extractedDate.replace('|', '').trim();
-          break;
-        }
-      }
-    }
 
-    // JSON-LD Fallback (Very reliable for structured data)
+    // ---- Published date (most reliable sources first) ----
+    // IMPORTANT: do NOT trust a bare <time> or .date first — many sites put a
+    // live "today" clock in the header, which would override the real article
+    // date. Structured metadata and the URL date are checked before those.
+
+    // 1. Structured metadata
+    const metaDateEl = document.querySelector(
+      'meta[property="article:published_time"], meta[name="publish-date"], meta[itemprop="datePublished"], meta[name="date"]'
+    );
+    if (metaDateEl) extractedDate = (metaDateEl.getAttribute('content') || '').trim();
+
+    // 2. JSON-LD structured data
     if (!extractedDate) {
       try {
         const jsonLdScripts = document.querySelectorAll('script[type="application/ld+json"]');
         for (let s of jsonLdScripts) {
           const data = JSON.parse(s.innerText);
           const d = data.datePublished || data.dateModified || (data["@graph"] && data["@graph"].find(item => item.datePublished)?.datePublished);
-          if (d) {
-            extractedDate = d;
-            break;
-          }
+          if (d) { extractedDate = d; break; }
         }
       } catch (e) {}
     }
-    
+
+    // 3. Date embedded in the article URL, e.g. /2026/06/11/ or /11-06-2026/
+    if (!extractedDate) {
+      const path = window.location.pathname;
+      let m = path.match(/\/(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})(?:\/|$|\b)/); // yyyy(-/)mm(-/)dd
+      if (m) {
+        extractedDate = m[1] + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[3]).padStart(2, '0');
+      } else {
+        m = path.match(/\/(\d{1,2})-(\d{1,2})-(\d{4})(?:\/|$|\b)/);           // dd-mm-yyyy
+        if (m) extractedDate = m[3] + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[1]).padStart(2, '0');
+      }
+    }
+
+    // 4. Specific, trustworthy date containers (not generic .date/time)
+    if (!extractedDate) {
+      const specific = document.querySelector('.ListnewsDate, .entry-date, .post-date, .published, [itemprop="datePublished"]');
+      if (specific) {
+        extractedDate = (specific.getAttribute('datetime') || specific.content || specific.textContent || '').replace('|', '').trim();
+      }
+    }
+
+    // 5. A "Month Day, Year" date near the top of the article body (e.g. Radio Pakistan)
+    if (!extractedDate) {
+      const topText = ((article.textContent || '') + ' ' + (document.body ? document.body.innerText.slice(0, 600) : ''));
+      const m = topText.match(/([A-Z][a-z]+\s+\d{1,2},\s+\d{4})/);
+      if (m) extractedDate = m[1];
+    }
+
+    // 6. Last resort: a <time datetime> attribute inside the article (NOT header clock text)
+    if (!extractedDate) {
+      const timeEl = document.querySelector('article time[datetime], .post time[datetime], main time[datetime]');
+      if (timeEl) extractedDate = (timeEl.getAttribute('datetime') || '').trim();
+    }
+
     if (extractedDate) {
       // Stripping time/timezone: Match "Month Day, Year"
       const dateOnlyMatch = extractedDate.match(/([A-Z][a-z]+\s+\d{1,2},\s+\d{4})/);
@@ -187,7 +206,7 @@
       }
       extractedAuthor = extractedAuthor.replace(/^By\s+/i, '').trim();
     }
-    
+
     // Ignore publication names in author field
     const ignoreAuthors = ["MG News", "Mettis Global", "Mettis Link News", "Admin"];
     if (ignoreAuthors.some(name => extractedAuthor.toLowerCase().includes(name.toLowerCase()))) {
@@ -230,7 +249,7 @@
       const text = link.innerText.trim();
       link.replaceWith(document.createTextNode(text));
     });
-    
+
     // Aggressive sanitization for remaining elements
     const els = tempDiv.querySelectorAll('*');
     for (let el of els) {
@@ -249,9 +268,9 @@
         while(el.attributes.length > 0) el.removeAttribute(el.attributes[0].name);
       }
     }
-    
+
     const blockTags = ['div','p','table','ul','ol','h1','h2','h3','h4','h5','h6','blockquote','article','section','main','header','footer','nav','aside','figure'];
-    
+
     function hasBlockChild(node) {
       if (!node.children) return false;
       for (let c of node.children) {
@@ -260,11 +279,52 @@
       }
       return false;
     }
-    
-    // Prefix to remove: e.g. "March 25, 2026 (MLN):"
-    // Prefix to remove: e.g. "March 25, 2026 (MLN):" or "ISLAMABAD:"
-    const prefixRegex = /^([A-Z][a-z]+\s+\d{1,2},\s+\d{4}\s*(\([^)]+\))?\:\s*|[A-Z\s]+\:\s*)/i;
-    let prefixRemoved = false;
+
+    // Leading datelines / date prefixes to strip from the start of a paragraph:
+    //   "PARIS, Jun 11 (APP):"   "ISLAMABAD:"   "NEW YORK (Reuters):"
+    //   "March 25, 2026 (MLN):"
+    // datelineRegex requires an ALL-CAPS place (>=3 chars) so it won't eat a
+    // normal sentence like "He said:".
+    const datelineRegex = /^[A-Z][A-Z.'\- ]{2,25}(?:,\s*[A-Za-z]{3,9}\.?\s*\d{1,2}(?:,?\s*\d{4})?)?\s*(?:\([A-Za-z0-9 .\-]{1,15}\))?\s*:\s*/;
+    const datePrefixRegex = /^[A-Z][a-z]+\s+\d{1,2},\s+\d{4}\s*(?:\([^)]+\))?\s*:\s*/;
+
+    // Phrases that reliably mark the END of the real article — everything from
+    // here on is site boilerplate (related posts, social promos, footer menus,
+    // newsletter/notification popups). Matching is case-insensitive "contains".
+    // NOTE: these must be phrases that only appear AFTER the article ends.
+    // "Also read" is deliberately NOT here — it appears mid-article, so it is
+    // removed as a single line further below instead of stopping extraction.
+    const END_MARKERS = [
+      'content end', 'recommended posts', 'recommended for you',
+      'stay connected with', 'get the latest business news',
+      'add propakistani to preferred sources', 'for the latest business news',
+      'for the latest tech news', "propakistani's whatsapp",
+      "join propakistani's whatsapp", 'follow propakistani on google news',
+      'propakistani community', 'join the groups below',
+      'promoted stories', 'now trending',
+      'would you like to receive notifications', "leave this field empty if you're human",
+      'session expired', 'whatsapp channel'
+    ];
+    function hitsEnd(text) {
+      const t = (text || '').toLowerCase();
+      for (let k = 0; k < END_MARKERS.length; k++) {
+        if (t.indexOf(END_MARKERS[k]) !== -1) return true;
+      }
+      return false;
+    }
+    function endPos(text) {
+      const t = (text || '').toLowerCase();
+      let pos = -1;
+      for (let k = 0; k < END_MARKERS.length; k++) {
+        const i = t.indexOf(END_MARKERS[k]);
+        if (i !== -1 && (pos === -1 || i < pos)) pos = i;
+      }
+      return pos;
+    }
+
+    // Normalized article title, so we can drop a duplicate title heading/paragraph
+    // that Readability sometimes pulls into the body.
+    const normTitle = (article.title || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
     let contentEndReached = false;
     let chunks = [];
@@ -272,19 +332,18 @@
     function processNode(container) {
       if (contentEndReached) return;
       let currentPara = "";
-      
+
       const flush = () => {
         if (contentEndReached) return;
         // Strip <br> and normalize space
         let cleaned = currentPara.replace(/<br\s*\/?>/gi, ' ').replace(/\s+/g, ' ').trim();
         if (cleaned) {
-           // Check for CONTENT END within the paragraph text
-           const lowerCleaned = cleaned.toLowerCase();
-           if (lowerCleaned.includes('content end') || lowerCleaned.includes('recommended posts')) {
-             console.log("Found CONTENT END marker in paragraph, stopping.");
+           // Check for an end-of-article marker within the paragraph text
+           if (hitsEnd(cleaned)) {
+             console.log("Found end-of-article marker in paragraph, stopping.");
              contentEndReached = true;
-             // Try to truncate the paragraph before the marker if possible
-             const markerPos = lowerCleaned.search(/content\s*end|recommended\s*posts/);
+             // Keep any real text that appears before the marker
+             const markerPos = endPos(cleaned);
              if (markerPos > 0) {
                cleaned = cleaned.substring(0, markerPos).trim();
                if (cleaned) chunks.push({ type: 'paragraph', content: cleaned });
@@ -293,22 +352,17 @@
              return;
            }
 
-           // Initial prefix cleanup (handling tags like <strong>March...</strong>)
-           if (!prefixRemoved) {
-             // Create a version without tags to test against the regex
+           // Strip a leading dateline / date prefix from this paragraph (applied to
+           // every paragraph so the real lead loses its "PARIS, Jun 11 (APP):" too).
+           {
              const plainText = cleaned.replace(/<[^>]*>/g, '').trim();
-             const match = plainText.match(prefixRegex);
-             if (match) {
-               // If matched, we need to remove the matched text from the HTML version
-               // A safe way is to find the marker after the prefix (usually a colon)
+             const m = plainText.match(datelineRegex) || plainText.match(datePrefixRegex);
+             if (m) {
                const colonIdx = cleaned.indexOf(':');
-               if (colonIdx !== -1 && colonIdx < 100) { // Safety check on index length
+               if (colonIdx !== -1 && colonIdx < 120) {
                  cleaned = cleaned.substring(colonIdx + 1).trim();
-                 prefixRemoved = true;
                } else {
-                 // Fallback: just use the plain text if we can't safely strip HTML
-                 cleaned = plainText.replace(match[0], '').trim();
-                 prefixRemoved = true;
+                 cleaned = plainText.slice(m[0].length).trim();
                }
              }
            }
@@ -338,16 +392,16 @@
           }
           continue;
         }
-        
+
         const tag = node.tagName?.toLowerCase();
-        
+
         if (tag === 'table' || tag === 'ul' || tag === 'ol' || tag === 'blockquote') {
           flush();
           if (contentEndReached) break;
           const lower = node.innerText.toLowerCase();
-          
-          // Double check for content end inside table/list text
-          if (lower.includes('content end') || lower.includes('recommended posts')) {
+
+          // Double check for an end-of-article marker inside table/list text
+          if (hitsEnd(lower)) {
             contentEndReached = true;
             break;
           }
@@ -361,17 +415,23 @@
           flush();
           if (contentEndReached) break;
           const content = node.innerHTML.trim().replace(/\s+/g, ' ');
-          if (content.toLowerCase().includes('content end') || content.toLowerCase().includes('recommended posts')) {
+          if (hitsEnd(content)) {
             contentEndReached = true;
             break;
           }
-          if (content) chunks.push({ type: 'heading', level: parseInt(tag[1]), content: content });
+          // Skip a heading that just repeats the article title (Readability duplicate)
+          const headingPlain = content.replace(/<[^>]*>/g, '').trim().toLowerCase();
+          if (normTitle && headingPlain === normTitle) {
+            // don't push; it's the duplicated title
+          } else if (content) {
+            chunks.push({ type: 'heading', level: parseInt(tag[1]), content: content });
+          }
         } else if (tag === 'p' || tag === 'div' || tag === 'section' || tag === 'article' || tag === 'main' || tag === 'header' || tag === 'footer' || tag === 'nav' || tag === 'aside' || tag === 'figure') {
           if (hasBlockChild(node)) {
             flush();
             processNode(node);
           } else {
-            flush(); 
+            flush();
             currentPara = node.innerHTML || "";
             if (currentPara === 'undefined') currentPara = "";
             flush();
@@ -400,22 +460,56 @@
       processNode(c);
     }
 
-    // Junk text patterns to filter out
+    // Junk text patterns to filter out (whole-chunk removal)
     const junkPatterns = [
       /^\.entry-/i, /^#post-/i, /^#main$/i, /^post content goes here$/i,
       /^author box$/i, /^wordrpess comments/i, /^wordpress comments/i,
       /^disqus/i, /full-screen-icon/i, /^recommended/i, /^mobile prices$/i,
-      /^advertisement$/i, /^undefined$/i, /^\s*$/
+      /^advertisement$/i, /^undefined$/i, /^\s*$/,
+      // Inline boilerplate that can sit in the middle of a page
+      /^also read\b/i, /^read more\b/i, /^read also\b/i,
+      /^\d*\s*shares?$/i, /^promoted stories$/i, /^now trending$/i,
+      /^latest news$/i, /^get alerts$/i, /^stay connected/i,
+      /^follow us\b/i, /^share this\b/i,
+      // Byline line like "By Business Desk | Published Jun 11, 2026 | 11:24 pm"
+      /^by\s+.{1,40}\bpublished\b/i
     ];
 
-    // Final safety: filter out junk and empty content
-    const safeChunks = chunks.filter(c => {
+    // Remove a teaser/excerpt paragraph whose entire text is just a prefix of the
+    // real article paragraphs that follow it. Excerpts often stitch together the
+    // first couple of paragraphs and end with an ellipsis (or none at all), so we
+    // compare on letters/digits only — punctuation, quotes and "…" are ignored.
+    function alnumOf(s) { return (s || '').replace(/<[^>]*>/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+    const excerptDrop = new Set();
+    for (let a = 0; a < chunks.length; a++) {
+      const ca = chunks[a];
+      if (!ca || ca.type !== 'paragraph') continue;
+      const keyA = alnumOf(ca.content);
+      if (keyA.length < 60) continue;                 // only substantial paragraphs
+      // Concatenate the text of the paragraphs that come after this one.
+      let follow = '';
+      for (let b = a + 1; b < chunks.length && follow.length < keyA.length + 80; b++) {
+        const cb = chunks[b];
+        if (!cb || cb.type !== 'paragraph') continue;
+        follow += alnumOf(cb.content);
+      }
+      // If this paragraph is exactly the opening of what follows, it's the teaser.
+      if (follow.length >= keyA.length && follow.startsWith(keyA)) {
+        excerptDrop.add(a);
+      }
+    }
+
+    // Final safety: filter out junk, the duplicated title, teaser excerpt, and empties
+    const safeChunks = chunks.filter((c, idx) => {
+      if (excerptDrop.has(idx)) return false;
       if (!c || !c.content || c.content.trim() === '') return false;
       const text = c.content.replace(/<[^>]*>/g, '').trim();
       if (!text) return false;
+      // Drop any chunk that is just the article title repeated
+      if (normTitle && text.toLowerCase() === normTitle) return false;
       return !junkPatterns.some(p => p.test(text));
     });
-    
+
     return {
       title: article.title || document.title,
       category: category,

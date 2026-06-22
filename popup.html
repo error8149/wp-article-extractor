@@ -5,7 +5,7 @@
   <title>WP Article Extractor</title>
   <style>
     body {
-      width: 320px;
+      width: 330px;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       padding: 15px;
       margin: 0;
@@ -27,7 +27,9 @@
     }
     .btn:hover { background: #135e96; }
     .btn:disabled { background: #a7aaad; cursor: not-allowed; }
-    
+    .btn.secondary { background: #50575e; }
+    .btn.secondary:hover { background: #3c434a; }
+
     .panel {
       background: white;
       padding: 15px;
@@ -35,7 +37,7 @@
       box-shadow: 0 1px 3px rgba(0,0,0,0.1);
       margin-bottom: 10px;
     }
-    
+
     label {
       display: block;
       margin-bottom: 4px;
@@ -50,6 +52,7 @@
       border: 1px solid #8c8f94;
       border-radius: 4px;
       margin-bottom: 12px;
+      font-size: 13px;
     }
 
     #status {
@@ -66,73 +69,66 @@
       margin-bottom: 10px;
       line-height: 1.4;
     }
+
+    .link-row {
+      text-align: right;
+      margin-top: 4px;
+    }
+    .link-btn {
+      background: none;
+      border: none;
+      color: #2271b1;
+      cursor: pointer;
+      font-size: 12px;
+      padding: 0;
+      text-decoration: underline;
+    }
+    .site-row {
+      border: 1px solid #e0e0e0;
+      border-radius: 4px;
+      padding: 10px;
+      margin-bottom: 10px;
+      background: #fafafa;
+    }
+    .site-row .small { font-size: 11px; color: #787c82; margin: 0 0 8px; }
+    .hidden { display: none; }
+    .pill {
+      display:inline-block; font-size:10px; font-weight:600;
+      background:#e6f3ff; color:#135e96; border-radius:10px;
+      padding:2px 8px; margin-bottom:8px;
+    }
   </style>
 </head>
 <body>
 
-  <!-- STEP 1: EXTRACT (Visible on Article Page) -->
-  <div id="extractSection" class="panel">
-    <h2>1. Extract Article</h2>
-    <p class="info-text">Go to any news article, then click extract.</p>
-    <button id="extractBtn" class="btn">Extract & Copy Text</button>
+  <!-- MAIN: EXTRACT + POST (shown on an article page) -->
+  <div id="mainSection" class="panel">
+    <h2>Post Article to WordPress</h2>
+    <span class="pill">Uses your login &middot; no passwords stored</span>
+    <p class="info-text">Open a news article, choose the target site, then click. A draft is created on that site for your review.</p>
+
+    <label for="siteSelect">Target site:</label>
+    <select id="siteSelect"></select>
+
+    <button id="postBtn" class="btn">Extract &amp; Create Draft</button>
+
+    <div class="link-row">
+      <button id="settingsToggle" class="link-btn">Settings</button>
+    </div>
   </div>
 
-  <!-- STEP 2: PASTE (Visible on WordPress Page) -->
-  <div id="wpSection" class="panel" style="display:none;">
-    <h2>2. Inject blocks to WordPress</h2>
-    
-    <label for="categoryInput">Category:</label>
-    <input type="text" id="categoryInput" list="categories" placeholder="Select or type..." />
-    <datalist id="categories">
-      <option value="Agriculture"></option>
-      <option value="Agriculture Tweets"></option>
-      <option value="Aiman Khattak"></option>
-      <option value="Aiza Dogar"></option>
-      <option value="Articles"></option>
-      <option value="Bleed Green"></option>
-      <option value="Blogs"></option>
-      <option value="Commerce & Trade"></option>
-      <option value="Dr Farrukh Saleem"></option>
-      <option value="Dr. Ashfaq Hassan"></option>
-      <option value="Economy"></option>
-      <option value="Energy"></option>
-      <option value="Energy Tweets"></option>
-      <option value="Finance & business"></option>
-      <option value="Finance & Business Tweets"></option>
-      <option value="General"></option>
-      <option value="Hanzala Khan"></option>
-      <option value="Haris"></option>
-      <option value="Hilal publishing"></option>
-      <option value="Hira Tahir"></option>
-      <option value="Hira Zafar"></option>
-      <option value="India"></option>
-      <option value="Industry & Production"></option>
-      <option value="IT"></option>
-      <option value="IT Tweets"></option>
-      <option value="Khakan Najeeb"></option>
-      <option value="Khurram Shehzad"></option>
-      <option value="M. Waseem"></option>
-      <option value="Maria Mansab"></option>
-      <option value="Military and the people of Pakistan"></option>
-      <option value="Mines & Minerals"></option>
-      <option value="Mines & Minerals Tweet"></option>
-      <option value="Muhammad Hamza Minhas"></option>
-      <option value="Our Contributors"></option>
-      <option value="Political Prism"></option>
-      <option value="Rimsha Nawaz"></option>
-      <option value="Security"></option>
-      <option value="SIFC"></option>
-      <option value="Social Contract"></option>
-      <option value="Stories"></option>
-      <option value="Syeda Duaa Naqvi"></option>
-      <option value="Taimoor Mustafa"></option>
-      <option value="Tweet"></option>
-      <option value="Uncategorized"></option>
-      <option value="Videos"></option>
-      <option value="Zaeem ul Hassan"></option>
-    </datalist>
+  <!-- SETTINGS: configure each site's New Post URL (stored locally only) -->
+  <div id="settingsSection" class="panel hidden">
+    <h2>Site Settings</h2>
+    <p class="info-text">Paste each site's <strong>New Post</strong> editor link (the page that opens when you click "Add New Post" in your admin). Stored only on this computer &mdash; never uploaded anywhere.</p>
 
-    <button id="pasteBtn" class="btn">Auto Fill WordPress</button>
+    <div id="siteRows"></div>
+
+    <button id="addSiteBtn" class="btn secondary">+ Add another site</button>
+    <button id="saveSettingsBtn" class="btn">Save</button>
+    <div class="link-row">
+      <button id="settingsBack" class="link-btn">Back</button>
+    </div>
   </div>
 
   <div id="status"></div>
